@@ -1,0 +1,589 @@
+"""
+pipeline.py — the orchestrator ("the boss").
+
+It never imports a model. It builds a job grid of (shot x stage), runs cheap
+classical stages in-process, dispatches heavy/conflicting stages as SUBPROCESSES
+into their own runner env, hands every result off as a lossless file, and records
+each cell in a resumable JSON manifest.
+
+PHASE 0 status:
+  * shot detection      -> single-shot stub (shots.py)
+  * per-shot stages     -> pass-through stubs (in-proc copy, or subprocess stub)
+  * reassemble + encode -> REAL (encode is the one real stage)
+
+A recipe (recipes/<name>.json) defines the FLOW (ordered stages) + parameters;
+the CLI defines the per-run bits (which input, what to cut). See --help for the
+full file/folder conventions.
+
+Run:
+  python -m orchestrator.pipeline scan.mp4 --recipe faithful --clean
+  python -m orchestrator.pipeline scan.mp4 --cut 0:33-0:35 --clean   # experiment
+  python -m orchestrator.pipeline scan.mp4 --recipe modern --clean
+  python -m orchestrator.pipeline --doctor                           # checks only
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import cut, doctor, ffio, shots
+from . import state
+# denoise (B5) now runs via the AviSynth runner; stages/denoise.py (hqdn3d) is
+# kept as a classical fallback but no longer wired in-proc.
+from .stages import color, encode, grain, light, photometric, sharpen, stabilize
+
+ROOT = Path(__file__).resolve().parent.parent
+from orchestrator.paths import OUT, WORK, INPUTS, USER_RECIPES  # noqa: E402  (my_reels/, see paths.py)
+CONFIG = ROOT / "config"
+STUB_RUNNER = ROOT / "runners" / "_stub" / "run_stage.py"
+
+# Real model runners (isolated env + script). A subproc stage with no runner
+# falls back to the stub (still proves separate-process, file-based dispatch).
+KEEP_PY = ROOT / "runners" / "keep" / "env" / "Scripts" / "python.exe"   # B8 faces
+KEEP_SCRIPT = ROOT / "runners" / "keep" / "run_keep.py"
+UPSCALE_PY = ROOT / "runners" / "upscale" / "env" / "Scripts" / "python.exe"  # B7
+UPSCALE_SCRIPT = ROOT / "runners" / "upscale" / "run_upscale.py"
+# AviSynth restore runner (B5 denoise + B6 dust). Needs no special env — just
+# stdlib + ffmpeg(--enable-avisynth) — so it runs under the orchestrator's python.
+AVS_PY = ROOT / "env" / "Scripts" / "python.exe"
+AVS_SCRIPT = ROOT / "runners" / "avisynth" / "run_avs.py"
+RIFE_PY = ROOT / "runners" / "rife" / "env" / "Scripts" / "python.exe"  # B12 interpolate
+RIFE_SCRIPT = ROOT / "runners" / "rife" / "run_rife.py"
+
+# Per-shot pipeline stages, in execution order.
+#   kind="inproc"  -> classical, runs in the orchestrator env
+#   kind="subproc" -> heavy/conflicting, dispatched to a runner env via subprocess
+#   runner/script  -> that runner's python.exe + entry script (None -> stub)
+# Note ordering: scratch (dust) runs BEFORE denoise — RemoveDirt detects dirt by
+# temporal difference, so it must see the un-denoised clip ("put other filters
+# after RemoveDirt", RemoveDirt docs). Both run via the AviSynth runner.
+STAGES = [
+    {"name": "stabilize",   "kind": "inproc"},
+    {"name": "photometric", "kind": "inproc"},
+    {"name": "scratch",     "kind": "subproc",
+     "runner": str(AVS_PY), "script": str(AVS_SCRIPT)},        # B6 dust (RemoveDirt)
+    {"name": "denoise",     "kind": "subproc",
+     "runner": str(AVS_PY), "script": str(AVS_SCRIPT)},        # B5 denoise (MDegrain2)
+    {"name": "light",       "kind": "inproc"},                 # tone: black-point/veil, contrast, gamma
+    {"name": "upscale",     "kind": "subproc",
+     "runner": str(UPSCALE_PY), "script": str(UPSCALE_SCRIPT)},
+    {"name": "sharpen",     "kind": "inproc"},               # CAS, after upscale
+    {"name": "faces",       "kind": "subproc",
+     "runner": str(KEEP_PY), "script": str(KEEP_SCRIPT)},
+    {"name": "color",       "kind": "inproc"},
+    {"name": "interpolate", "kind": "subproc",                 # B12 RIFE 2x fps
+     "runner": str(RIFE_PY), "script": str(RIFE_SCRIPT)},
+    {"name": "grain",       "kind": "inproc"},                 # B11 grain re-inject (last)
+]
+STAGE_NAMES = [s["name"] for s in STAGES]
+
+# The stage REGISTRY: the code owns the stage implementations; a recipe only
+# composes them by name (it cannot invent a stage). This is the boundary that
+# keeps recipes powerful but safe.
+STAGE_REGISTRY = {s["name"]: s for s in STAGES}
+
+RECIPES = ROOT / "recipes"       # dedicated folder of recipe JSONs
+
+
+def log(msg: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def resolve_input(name: str) -> Path:
+    """A bare filename resolves to my_reels/scans/<name>; a real path is used as-is."""
+    p = Path(name)
+    if p.exists():
+        return p
+    cand = INPUTS / name
+    return cand if cand.exists() else p
+
+
+def load_recipe(name_or_path: str) -> dict:
+    """Load + validate a recipe. A bare name resolves to recipes/<name>.json."""
+    p = Path(name_or_path)
+    if not p.exists():
+        for folder in (USER_RECIPES, RECIPES):   # the user's own tweaks win
+            cand = folder / f"{name_or_path}.json"
+            if cand.exists():
+                p = cand
+                break
+    if not p.exists():
+        known = ", ".join(sorted(f.stem for f in RECIPES.glob("*.json"))) or "(none)"
+        raise SystemExit(f"recipe not found: {name_or_path!r} "
+                         f"(looked in {RECIPES}; available: {known})")
+    # utf-8-sig tolerates a BOM (PowerShell's Set-Content -Encoding utf8 adds one).
+    data = json.loads(p.read_text(encoding="utf-8-sig"))
+    data.setdefault("name", p.stem)
+    validate_recipe(data, p.name)
+    return data
+
+
+def validate_recipe(data: dict, fname: str) -> None:
+    """Fail fast on a malformed recipe; warn on suspicious stage ordering."""
+    pipe = data.get("pipeline")
+    if not isinstance(pipe, list) or not pipe:
+        raise SystemExit(f"recipe {fname}: needs a non-empty 'pipeline' list")
+    names = []
+    for i, entry in enumerate(pipe):
+        st = (entry or {}).get("stage")
+        if st not in STAGE_REGISTRY:
+            raise SystemExit(
+                f"recipe {fname}: pipeline[{i}] unknown stage {st!r}. "
+                f"Known stages: {', '.join(STAGE_REGISTRY)}")
+        if not isinstance(entry.get("params", {}), dict):
+            raise SystemExit(f"recipe {fname}: pipeline[{i}] 'params' must be an object")
+        names.append(st)
+    # soft ordering sanity — warn, don't block (the recipe author may know better)
+    idx = {n: i for i, n in enumerate(names)}
+    if "scratch" in idx and "denoise" in idx and idx["scratch"] > idx["denoise"]:
+        log("WARNING: recipe runs 'scratch' (dust) AFTER 'denoise' — dust detection "
+            "expects the un-denoised clip.")
+    if "sharpen" in idx and "upscale" in idx and idx["sharpen"] < idx["upscale"]:
+        log("WARNING: recipe runs 'sharpen' before 'upscale' — usually sharpen after.")
+    if "grain" in idx and idx["grain"] != len(names) - 1:
+        log("WARNING: recipe 'grain' is not the last stage — re-grain is normally last.")
+
+
+# In-proc classical stages with a real implementation. Anything not listed here
+# falls back to a lossless pass-through.
+INPROC_IMPL = {
+    "stabilize": stabilize.run,       # B3
+    "photometric": photometric.run,   # B4
+    "light": light.run,               # tone / veil-lift
+    "sharpen": sharpen.run,           # CAS sharpening
+    "color": color.run,               # B9
+    "grain": grain.run,               # B11 grain re-injection
+}
+
+# Implementation version per stage, folded into the cache key. Stages absent here
+# are stubs ("stub"). Bump a stage's tag whenever its implementation changes so
+# the manifest re-runs it even when the params are unchanged — otherwise turning a
+# stub into a real stage (same params) would silently reuse the stale stub output.
+STAGE_IMPL_VERSION = {
+    "stabilize": "v2",            # v2: local stabilization (small smoothing, no zoom)
+    "photometric": "v1",
+    "scratch": "removedirt-descratch-v1",   # B6 dust (RemoveDirt) + vertical scratches (DeScratch)
+    "denoise": "mdegrain3-v2",    # v2: strength-driven thSAD + matched chroma denoise
+    "light": "levels-eq-v4",      # v4: + black_strength scaler (gentler auto lift)
+    "sharpen": "cas-unsharp-v1",  # CAS + unsharp mask (classical CV sharpening)
+    "color": "v4",                # v4: + saturation/contrast eq pop (layer 4)
+    "upscale": "realesrgan-v2",   # v2: params (outscale, fit-back-to-source) via STAGE_PARAMS
+    "faces": "keep-v3",   # v3: min face-size gate (skip tiny heads KEEP can't restore)
+    "interpolate": "rife-v1",     # B12 RIFE 2x frame interpolation
+    "grain": "noise-v1",          # B11 grain re-injection
+}
+
+
+def dispatch_inproc(stage: str, src: Path, dst: Path, log_path: Path,
+                    params: dict | None = None) -> None:
+    """Route a classical stage to its implementation; stub stages pass through."""
+    impl = INPROC_IMPL.get(stage)
+    if impl is None:
+        ffio.copy_lossless(src, dst, log_path)
+    else:
+        impl(src, dst, params or {}, log_path)
+
+
+def dispatch_subproc(stage: str, runner: str | None, src: Path, dst: Path,
+                     log_path: Path, script: str | None = None,
+                     params: dict | None = None) -> None:
+    """
+    Dispatch a stage to a SEPARATE PROCESS that talks only through files.
+    runner=None  -> this interpreter runs the stub (still a separate process).
+    runner/script set -> that runner's env runs its own script (e.g. KEEP faces).
+
+    The recipe's stage params are handed over in the STAGE_PARAMS env var (JSON) —
+    an env var rather than a CLI flag so runners that ignore params need no change
+    to their arg contract. A runner opts in by reading os.environ['STAGE_PARAMS'].
+    """
+    python = runner or sys.executable
+    runner_script = script or str(STUB_RUNNER)
+    env = {**os.environ, "STAGE_PARAMS": json.dumps(params or {})}
+    rc = subprocess.run(
+        [python, runner_script,
+         "--stage", stage, "--in", str(src), "--out", str(dst), "--log", str(log_path)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, env=env,
+    ).returncode
+    if rc != 0:
+        raise RuntimeError(f"subprocess stage '{stage}' failed (rc={rc}); see {log_path}")
+
+
+def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
+        ranges: list[cut.Range] | None = None, clean: bool = False) -> int:
+    stem = input_path.stem
+    recipe_name = recipe.get("name", "recipe")
+    # Each (input, recipe, cut) is its own isolated resumable job. Keying the work
+    # dir by recipe matters: different recipes must not share a manifest (their
+    # stage caches would thrash) nor a final-output short-circuit (a completed shot
+    # from recipe A must never be reused for recipe B). A cut also gets its own job
+    # (it changes the master's content and the detected shot list).
+    run_key = f"{stem}__{recipe_name}"
+    if ranges:
+        cut_sig = state.params_hash({"ranges": [[r.start, r.end] for r in ranges]})[:8]
+        run_key += f"__cut{cut_sig}"
+    job_dir = WORK / run_key
+    logs = job_dir / "logs"
+    shots_dir = job_dir / "shots"
+    cut_master = job_dir / "cut.mkv"
+    master = job_dir / "master.mkv"
+    manifest_path = job_dir / "manifest.json"
+
+    # Output convention: my_reels/restored/<input>/ holds every result for this input;
+    # each run's files are named <input>_<recipe>_<timestamp> so recipes and repeat
+    # runs never clobber each other.
+    ts = time.strftime("%y%m%d-%H%M%S")
+    out_dir = OUT / stem
+    out_stem = f"{stem}_{recipe_name}_{ts}"
+
+    if reset and job_dir.exists():
+        log(f"--reset: removing {job_dir}")
+        shutil.rmtree(job_dir)
+
+    job_dir.mkdir(parents=True, exist_ok=True)
+    logs.mkdir(exist_ok=True)
+
+    # --- preflight --------------------------------------------------------
+    if not skip_doctor:
+        rep = doctor.check(verbose=True)
+        if not rep.healthy:
+            log("Preflight FAILED — fix the [FAIL] items above (or pass --no-doctor). Aborting.")
+            return 1
+
+    # Every runner the recipe needs must be installed, or the run would fail hours in.
+    part_of = {"scratch": "avisynth", "denoise": "avisynth", "upscale": "upscale",
+               "faces": "keep", "interpolate": "rife"}
+    plugins = ROOT / "runners" / "avisynth" / "plugins" / "mvtools2.dll"
+    missing = sorted({part_of[e["stage"]] for e in recipe["pipeline"] if e["stage"] in part_of
+                      and not (plugins.exists() if part_of[e["stage"]] == "avisynth"
+                               else Path(STAGE_REGISTRY[e["stage"]]["runner"]).exists())})
+    if missing:
+        log(f"Recipe '{recipe_name}' needs runner(s) not installed yet: {', '.join(missing)}. "
+            f"Run: .\\env\\Scripts\\python.exe scripts\\setup_runners.py {' '.join(missing)}")
+        return 1
+
+    if not input_path.exists():
+        log(f"Input not found: {input_path}")
+        return 1
+
+    # The ordered stage list IS the flow (recipe-defined). Absence = skipped.
+    active = [(e["stage"], e.get("params", {})) for e in recipe["pipeline"]]
+    active_names = [n for n, _ in active]
+    log(f"recipe '{recipe_name}': {' -> '.join(active_names)}")
+
+    # A signature of the WHOLE per-shot recipe (ordered stages + params + impl
+    # versions). The --clean resume short-circuit reuses a completed shot only when
+    # this matches what produced it — so editing a recipe (tuning) correctly
+    # re-runs instead of silently reusing the stale output.
+    recipe_sig = state.params_hash({
+        "pipeline": [[n, p] for n, p in active],
+        "impls": {n: STAGE_IMPL_VERSION.get(n, "stub") for n, _ in active},
+    })
+
+    m = state.Manifest.load_or_create(manifest_path, source=str(input_path),
+                                      mode=recipe_name)
+
+    REEL = "_reel"
+
+    # --- B0 cut & stitch (optional, reel-level, resumable) ----------------
+    # Keep only the requested time ranges and stitch them into a shorter clip;
+    # everything downstream then works on that clip alone. Changing the ranges
+    # re-cuts and invalidates ingest (its input content changed).
+    cut_ran = False
+    ingest_src = input_path
+    if ranges:
+        cut_h = state.params_hash(
+            {"src": str(input_path), "ranges": [[r.start, r.end] for r in ranges]}
+        )
+        if m.is_valid(REEL, "cut", cut_h):
+            log(f"cut: cached -> {cut_master.name}")
+        else:
+            kept = sum(r.dur for r in ranges)
+            log(f"cut: keeping {len(ranges)} range(s), ~{kept:g}s -> cut.mkv")
+            cut.cut_to_ffv1(input_path, ranges, cut_master, logs / "cut.log",
+                            keep_audio=cut.has_audio(input_path))
+            m.mark(REEL, "cut", state.DONE, cut_master, cut_h)
+            m.save()
+            cut_ran = True
+        ingest_src = cut_master
+
+    # --- B1 ingest (reel-level, resumable) --------------------------------
+    ingest_h = state.params_hash(
+        {"src": str(ingest_src),
+         "ranges": [[r.start, r.end] for r in ranges] if ranges else None}
+    )
+    if m.is_valid(REEL, "ingest", ingest_h) and not cut_ran:
+        log(f"ingest: cached -> {master.name}")
+    else:
+        log(f"ingest: {ingest_src.name} -> lossless master.mkv")
+        ffio.transcode_to_ffv1(ingest_src, master, logs / "ingest.log")
+        m.mark(REEL, "ingest", state.DONE, master, ingest_h)
+        m.save()
+
+    info = ffio.probe(master)
+    log(f"master: {info.size} @ {info.fps:.3f}fps, {info.nframes} frames")
+
+    # --- B2 shot detection ------------------------------------------------
+    detected = shots.detect_shots(master)
+    m.register_shots([s.id for s in detected])
+    m.save()
+    log(f"shots: detected {len(detected)} via AdaptiveDetector")
+
+    # --- per-shot grid ----------------------------------------------------
+    # If anything upstream actually re-runs, the reel-level steps that consume
+    # it (reassemble -> encode) must redo too, even though their own param hash
+    # is unchanged — their *inputs' content* changed.
+    upstream_ran = False
+    final_shot_files: list[Path] = []
+    final_name = active_names[-1]  # last stage in the recipe (its output is reassembled)
+    for shot in detected:
+        sdir = shots_dir / shot.id
+        sdir.mkdir(parents=True, exist_ok=True)
+
+        # Resume short-circuit for --clean long runs: if this shot's FINAL stage
+        # output already exists, the manifest marks it done, AND it was produced by
+        # the SAME recipe (signature match), reuse it without re-running the chain.
+        # Under --clean a completed shot's intermediates are gone, so this lets a
+        # crashed reel resume at the first unfinished shot — while the signature
+        # check ensures a recipe edit (tuning) still forces a proper re-run.
+        final_out = sdir / f"{final_name}.mkv"
+        if clean and final_out.exists() and \
+                m.cell(shot.id, final_name).get("status") == state.DONE and \
+                m.data.get("recipe_sigs", {}).get(shot.id) == recipe_sig:
+            log(f"{shot.id}: done (resume) -> reuse {final_name}")
+            final_shot_files.append(final_out)
+            continue
+
+        # extract segment (resumable). The segment hash carries the reel master's
+        # fingerprint (ingest_h) so ANY upstream change — new cut ranges, a new
+        # source — re-cuts the segment even when the shot's frame span is unchanged.
+        seg = sdir / "segment.mkv"
+        seg_h = state.params_hash({"start": shot.start_frame, "end": shot.end_frame,
+                                   "_master": ingest_h})
+        if m.is_valid(shot.id, "segment", seg_h):
+            log(f"{shot.id}/segment: cached")
+        else:
+            shots.extract_segment(master, shot, seg, logs / f"{shot.id}_segment.log",
+                                  fps=info.fps, total_frames=info.nframes)
+            m.mark(shot.id, "segment", state.DONE, seg, seg_h)
+            m.save()
+            upstream_ran = True
+
+        # Chain an upstream fingerprint through the stages: each stage's cache key
+        # includes the identity of its input (the prior stage's key, seeded by the
+        # segment hash). A change anywhere upstream therefore cascades invalidation
+        # down the whole chain instead of a stage falsely reusing a stale output.
+        upstream_h = seg_h
+        prev = seg
+        for name, sparams in active:
+            st = STAGE_REGISTRY[name]
+            phash = state.params_hash({**sparams, "_kind": st["kind"],
+                                       "_impl": STAGE_IMPL_VERSION.get(name, "stub"),
+                                       "_in": upstream_h})
+            dst = sdir / f"{name}.mkv"
+            lp = logs / f"{shot.id}_{name}.log"
+
+            if m.is_valid(shot.id, name, phash):
+                log(f"{shot.id}/{name}: cached (skip)")
+                prev = Path(m.cell(shot.id, name)["output_path"])
+                upstream_h = phash
+                continue
+
+            # params or input changed (or never run) -> invalidate this stage onward
+            m.invalidate_from(shot.id, active_names, name)
+            m.mark(shot.id, name, state.RUNNING)
+            m.save()
+
+            log(f"{shot.id}/{name}: running [{st['kind']}]")
+            if st["kind"] == "inproc":
+                dispatch_inproc(name, prev, dst, lp, sparams)
+            else:
+                dispatch_subproc(name, st.get("runner"), prev, dst, lp,
+                                 st.get("script"), params=sparams)
+
+            m.mark(shot.id, name, state.DONE, dst, phash)
+            m.save()
+            prev = dst
+            upstream_h = phash
+            upstream_ran = True
+
+        final_shot_files.append(prev)
+        # Record which recipe produced this shot's final, so the resume
+        # short-circuit only reuses it for an identical recipe (see above).
+        m.data.setdefault("recipe_sigs", {})[shot.id] = recipe_sig
+        m.save()
+
+        # Disk control for long videos: once a shot's whole chain is done, its
+        # intermediate stage files are dead weight — only the final output (prev)
+        # feeds reassembly. Without this, lossless per-shot intermediates for a
+        # 200+ shot reel balloon to hundreds of GB. Trade-off: a later settings
+        # change re-runs the shot from its segment (no mid-chain resume).
+        if clean:
+            keep = {prev.resolve()}
+            for f in sdir.glob("*.mkv"):
+                if f.resolve() not in keep:
+                    try:
+                        f.unlink()
+                    except OSError:
+                        pass
+
+    # --- reassemble + encode ----------------------------------------------
+    enc_params = recipe.get("encode", {})
+    if clean:
+        # Disk-safe stitch for long reels: concat the per-shot finals STRAIGHT into
+        # the compressed mp4 tiers — never write a lossless reassembled master or a
+        # FFV1 archival tier (each ~hundreds of GB for a 16-min 1080p reel). Same
+        # approach that built the partial preview.
+        concat_list = job_dir / "_stitch_concat.txt"
+        concat_list.write_text(
+            "".join(f"file '{Path(f).resolve().as_posix()}'\n" for f in final_shot_files),
+            encoding="utf-8")
+        enc_h = state.params_hash({**enc_params, "_stitch": "concat",
+                                   "_n": len(final_shot_files)})
+        if m.is_valid(REEL, "encode", enc_h) and not upstream_ran:
+            log("encode: cached")
+            outputs = m.cell(REEL, "encode").get("outputs", {})
+        else:
+            log(f"stitch+encode: concat {len(final_shot_files)} shots -> mp4 tiers "
+                f"(no lossless master)")
+            outputs = encode.encode_all(job_dir / "reassembled.mkv", out_dir,
+                                        out_stem, params=enc_params, log_dir=logs,
+                                        concat_list=concat_list, skip_archival=True)
+            m.mark(REEL, "encode", state.DONE, concat_list, enc_h)
+            m.data["shots"][REEL]["encode"]["outputs"] = outputs
+            m.save()
+    else:
+        reassembled = job_dir / "reassembled.mkv"
+        files_key = state.params_hash({"files": [str(f) for f in final_shot_files]})
+        reassemble_ran = False
+        if m.is_valid(REEL, "reassemble", files_key) and not upstream_ran:
+            log("reassemble: cached")
+        else:
+            log(f"reassemble: {len(final_shot_files)} shot(s) -> reassembled.mkv")
+            shots.reassemble(final_shot_files, reassembled, logs / "reassemble.log")
+            m.mark(REEL, "reassemble", state.DONE, reassembled, files_key)
+            reassemble_ran = True
+            m.save()
+
+        enc_h = state.params_hash(enc_params)
+        if m.is_valid(REEL, "encode", enc_h) and not reassemble_ran:
+            log("encode: cached")
+            outputs = m.cell(REEL, "encode").get("outputs", {})
+        else:
+            log("encode: producing 3 tiers (FFV1 / SVT-AV1 / x264)...")
+            outputs = encode.encode_all(reassembled, out_dir, out_stem,
+                                        params=enc_params, log_dir=logs)
+            m.mark(REEL, "encode", state.DONE, reassembled, enc_h)
+            m.data["shots"][REEL]["encode"]["outputs"] = outputs
+            m.save()
+
+    # Drop a sidecar next to the outputs recording exactly how they were made.
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{out_stem}.recipe.json").write_text(
+            json.dumps({"input": str(input_path), "recipe": recipe,
+                        "cut": [[r.start, r.end] for r in ranges] if ranges else None,
+                        "timestamp": ts, "outputs": outputs}, indent=2),
+            encoding="utf-8")
+    except OSError:
+        pass
+
+    log("DONE. Outputs:")
+    for tier, path in outputs.items():
+        log(f"  {tier:9s} -> {path}")
+    print()
+    print("Manifest summary:")
+    print(m.summary(active_names))
+    return 0
+
+
+CONVENTIONS = """\
+File & folder conventions  (every default below can be overridden by a flag)
+
+  input       a BARE filename resolves to  my_reels/scans/<name>
+              (a real relative/absolute path is used as-is)
+
+  --recipe    a BARE name resolves to  recipes/<name>.json   (default: faithful)
+              The recipe is the whole recipe: it defines the FLOW (an ordered list
+              of stages) AND each stage's parameters. Stages run in the recipe's
+              order; a stage that isn't listed simply doesn't run. Available stages:
+                stabilize, photometric, scratch, denoise, upscale, sharpen,
+                faces, color, interpolate, grain
+
+  outputs     go to  my_reels/restored/<input>/  named  <input>_<recipe>_<timestamp>:
+                <input>_<recipe>_<ts>.viewing.mp4   AV1  10-bit  (best to watch)
+                <input>_<recipe>_<ts>.sharing.mp4   x264 10-bit  (most compatible)
+                <input>_<recipe>_<ts>.recipe.json   the exact settings used
+              The timestamp keeps recipes and repeat runs from ever clobbering.
+
+  --cut       the B0 cut & stitch FRONT step lives on the command line, never in
+              the recipe (it is per-run, input-specific):
+                --cut 0:33-0:35,1:10-1:15   keeps only those spans, stitched, and
+              the entire pipeline then runs on that short clip.
+
+  recipes/    the dedicated folder of recipe JSONs (add your own, name them well)
+  my_reels/work/  resumable scratch intermediates; --clean bounds its size on long reels
+
+Examples
+  python -m orchestrator.pipeline scan_zb4qFtgDwsM.mp4 --recipe faithful --clean
+  python -m orchestrator.pipeline scan_zb4qFtgDwsM.mp4 --cut 0:33-0:35 --clean
+  python -m orchestrator.pipeline scan_zb4qFtgDwsM.mp4 --recipe modern --clean
+  python -m orchestrator.pipeline --doctor
+"""
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python -m orchestrator.pipeline",
+        description="MOV8mm v3 - shot-aware 8mm film restoration pipeline.",
+        epilog=CONVENTIONS,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("input", nargs="?",
+                    help="source video: bare name -> my_reels/scans/<name>, or a path")
+    ap.add_argument("--recipe", default="faithful", metavar="NAME",
+                    help="recipe (flow + params): bare name -> recipes/<name>.json "
+                         "(default: faithful)")
+    ap.add_argument("--mode", metavar="NAME", help="deprecated alias for --recipe")
+    ap.add_argument("--cut", "--keep", dest="cut", metavar="RANGES",
+                    help="B0 cut & stitch: keep only these spans, "
+                         "e.g. 0:33-0:35,1:10-1:15")
+    ap.add_argument("--edl", metavar="FILE",
+                    help="B0 cut from a JSON edit-list {source, keep:[[s,e],...]}")
+    ap.add_argument("--clean", action="store_true",
+                    help="delete per-shot intermediates as each shot finishes "
+                         "(bounds disk; enables the disk-safe direct stitch)")
+    ap.add_argument("--reset", action="store_true",
+                    help="delete this job's work dir before running")
+    ap.add_argument("--no-doctor", action="store_true", help="skip environment preflight")
+    ap.add_argument("--doctor", action="store_true", help="run environment checks and exit")
+    args = ap.parse_args(argv)
+
+    if args.doctor:
+        return 0 if doctor.check().healthy else 1
+
+    # B0 cut ranges: from --cut/--keep (CLI) or --edl (JSON). An EDL may also name
+    # the source, used only when no input is given on the command line.
+    ranges: list[cut.Range] = []
+    if args.edl:
+        edl_source, ranges = cut.load_edl(args.edl)
+        if not args.input:
+            args.input = edl_source
+    elif args.cut:
+        ranges = cut.parse_keep_cli(args.cut)
+
+    if not args.input:
+        ap.error("input video required (or use --doctor)")
+
+    recipe = load_recipe(args.mode or args.recipe)   # --mode kept as a back-compat alias
+    input_path = resolve_input(args.input)
+    return run(input_path, recipe, args.reset, args.no_doctor, ranges, args.clean)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

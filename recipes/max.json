@@ -1,0 +1,90 @@
+{
+  "name": "max",
+  "description": "Family plus Real-ESRGAN 2x upscale and KEEP face restoration: everything on, the slowest recipe. Check the result for halos and waxy faces before using it on a full reel.",
+  "pipeline": [
+    {
+      "stage": "stabilize",
+      "params": {
+        "smoothing": 5,
+        "optzoom": 0
+      }
+    },
+    {
+      "stage": "photometric",
+      "params": {
+        "window": 31,
+        "tiles": 4,
+        "tile_spread": 0.15
+      }
+    },
+    {
+      "stage": "scratch",
+      "params": {}
+    },
+    {
+      "stage": "denoise",
+      "params": {
+        "strength": "aggressive"
+      }
+    },
+    {
+      "stage": "light",
+      "params": {
+        "auto": true,
+        "black_pct": 0.5,
+        "black_strength": 0.55,
+        "black_max": 0.15,
+        "contrast": 0.08
+      }
+    },
+    {
+      "stage": "upscale",
+      "params": {
+        "outscale": 2,
+        "fit": true
+      }
+    },
+    {
+      "stage": "sharpen",
+      "params": {
+        "strength": 0.6,
+        "unsharp": 0.7
+      }
+    },
+    {
+      "stage": "faces",
+      "params": {}
+    },
+    {
+      "stage": "color",
+      "params": {
+        "clip_percent": 0.5,
+        "white_balance": true,
+        "neutral_wb": true,
+        "neutral_sat": 0.15,
+        "strength": 0.7,
+        "blue_shadow": 0.15,
+        "lut": "film_warm",
+        "lut_blend": 0.22,
+        "saturation": 1.2
+      }
+    },
+    {
+      "stage": "interpolate",
+      "params": {}
+    },
+    {
+      "stage": "grain",
+      "params": {
+        "strength": 7
+      }
+    }
+  ],
+  "encode": {
+    "av1_preset": 6,
+    "av1_crf": 22,
+    "av1_film_grain": 0,
+    "x264_crf": 18,
+    "make_preview": false
+  }
+}

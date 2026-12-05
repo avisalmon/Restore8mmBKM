@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>09 · Grain, 8mm Restoration Guide</title>
+  <meta name="description" content="After removing grain we add a little back, but it must be temporal (fresh each frame) like real film, not a frozen overlay. Interactive static-vs-temporal demo.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div><div class="step-of">Step 09 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">09</span> · Grain</div>
+      <h1>Put the film texture back</h1>
+      <p class="lead">Counterintuitively, after working so hard to <em>remove</em>
+        grain, the last step adds a little back. Fully denoised footage looks waxy and
+        digital, uncanny for old film.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>the "plastic" look</b></span>
+        <span class="chip tool"><span class="dot"></span>Tool: <b>FFmpeg noise (temporal)</b></span>
+        <span class="chip file"><span class="dot"></span><b>grain.py</b></span>
+      </div>
+    </header>
+
+    <p>The whole secret is that the grain must be <strong>temporal</strong>, a fresh,
+      independent pattern <em>every frame</em>, exactly like real film. A single frozen
+      pattern would look like dirt stuck on your screen. Watch both panels below: same
+      grain strength, but one is frozen and one refreshes each frame.</p>
+
+    <!-- VIZ --------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="290"></canvas>
+      <div class="controls">
+        <div class="control" style="min-width:240px;">
+          <label>Grain strength <b id="sv">7</b></label>
+          <input type="range" id="st" min="0" max="24" step="1" value="7">
+        </div>
+      </div>
+      <div class="cap">Left: <b>static</b> grain, the same speckles every frame, so it reads as dirt on the
+        lens. Right: <b>temporal</b> grain, refreshed each frame, so it reads as living film texture. Same
+        strength; completely different feel.</div>
+    </div>
+
+    <p>It's applied mostly to <strong>luma</strong> with only a third as much on chroma,
+      so it reads as neutral film grain rather than colored speckle. And it runs
+      <strong>dead last</strong>, after interpolation, so it's crisp on every final
+      frame and doesn't get smeared by the interpolator.</p>
+
+    <div class="dials"><b>Family recipe dials:</b> <code>strength: 7</code> (subtle),
+      temporal + uniform, chroma at ⅓ of luma.</div>
+
+    <div class="pager">
+      <a class="prev" href="08-interpolate.html"><div class="k">◂ Previous</div><div class="v">08 · Interpolate</div></a>
+      <a class="next" href="10-encode.html"><div class="k">Next ▸</div><div class="v">10 · Encode</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+
+(function(){
+  const cv=document.getElementById('c1'), st=document.getElementById('st'), sv=document.getElementById('sv');
+  let strength=7, staticPts=[];
+  function regen(w,h){ const n=strength*60; staticPts=[];
+    for(let i=0;i<n;i++) staticPts.push([Math.random()*w, Math.random()*h, Math.random()<.5?230:20]); }
+  st.oninput=()=>{strength=+st.value; sv.textContent=strength; regen(9999,9999); };
+
+  function scene(g,x,y,w,h){
+    g.save(); g.beginPath(); g.rect(x,y,w,h); g.clip();
+    const sky=g.createLinearGradient(0,y,0,y+h); sky.addColorStop(0,'#6a5540'); sky.addColorStop(1,'#2c231a');
+    g.fillStyle=sky; g.fillRect(x,y,w,h);
+    g.fillStyle='#2a221a'; g.beginPath(); g.arc(x+w*0.5,y+h*0.52,h*0.24,0,7); g.fill();       // head
+    g.fillStyle='#d9b48c'; g.beginPath(); g.arc(x+w*0.5,y+h*0.46,h*0.15,0,7); g.fill();       // face
+    g.restore(); g.strokeStyle='#2b3242'; g.strokeRect(x+.5,y+.5,w-1,h-1);
+  }
+  function draw(){
+    const {g,W,H}=fitCanvas(cv);
+    if(!staticPts.length) regen(W,H);
+    g.clearRect(0,0,W,H);
+    const pw=(W-30)/2, ph=H-40, yy=6;
+    // left: static grain
+    scene(g,10,yy,pw,ph);
+    staticPts.forEach(p=>{ if(p[0]<pw && p[1]<ph){ g.fillStyle=`rgba(${p[2]},${p[2]},${p[2]},.4)`;
+      g.fillRect(10+p[0], yy+p[1], 2, 2); } });
+    // right: temporal grain (fresh each frame)
+    const rx=20+pw; scene(g,rx,yy,pw,ph);
+    const n=strength*60;
+    for(let i=0;i<n;i++){ const gx=Math.random()*pw, gy=Math.random()*ph, v=Math.random()<.5?230:20;
+      g.fillStyle=`rgba(${v},${v},${v},.4)`; g.fillRect(rx+gx, yy+gy, 2, 2); }
+    g.fillStyle='#9aa2b1'; g.font='12px system-ui'; g.textAlign='center';
+    g.fillStyle='#e0685f'; g.fillText('static grain, frozen (looks like dirt)', 10+pw/2, yy+ph+18);
+    g.fillStyle='#7fd18a'; g.fillText('temporal grain, alive (looks like film)', rx+pw/2, yy+ph+18);
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>

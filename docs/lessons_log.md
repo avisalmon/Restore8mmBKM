@@ -1,0 +1,13 @@
+# What we learned, by date
+
+The short version of every lesson added to this guide, newest first. Each line points to where the full rule lives.
+They come from real sessions; most of them came from something going wrong.
+
+## 2026-12-05
+
+- **The guide is born.** Bring your 8mm family films back to life: the first version, built from the maintainer's
+  MOV8mm v3 workshop (tag `v3-bkm2`). [journey.md](journey.md)
+- **A finished run can still be unrestored.** Runners pass a shot through unchanged on error, so every run is now
+  checked with `tools/run_report.py`. [gotchas.md](gotchas.md) #3
+- **One command installs the runners.** `scripts/setup_runners.py` replaces four manual READMEs: pinned commits,
+  patches applied for you, every download checked by SHA-256. [setup-my-computer](../.claude/skills/setup-my-computer/SKILL.md)

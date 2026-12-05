@@ -1,0 +1,21 @@
+# Gotchas: traps we actually hit, numbered
+
+Skills point at these numbers: add new ones at the end, never renumber. Only traps that really happened go here.
+
+1. **`python` opens the Microsoft Store, or prints nothing.** That is Windows' "App execution alias", not Python.
+   Install real Python (setup-my-computer) and open a **new** terminal; or call it by full path.
+2. **A GPU runner runs on the CPU, very slowly or passes everything through.** On Windows, a plain
+   `pip install torch` installs the CPU-only build. `setup_runners.py` installs torch from the CUDA index; the doctor's
+   `--real` check asks each runner's torch for the GPU. Fix: delete `runners/<name>/env`, run the setup again.
+3. **A "restored" reel that is not.** The runners copy a shot through unchanged on any error, so a run can finish
+   with stages missing. `tools/run_report.py` reads the logs and says which shots passed through (KEEP skipping
+   shots with no face is normal).
+4. **FFmpeg without AviSynth or vid.stab.** Many FFmpeg builds lack them; dust, denoise and stabilization then fail.
+   Use the Gyan *full* build; the doctor checks `-buildconf`. With two FFmpegs installed, the first on PATH wins
+   (`where.exe ffmpeg`).
+5. **basicsr breaks with new torchvision** (`No module named 'torchvision.transforms.functional_tensor'`) in the
+   upscale runner. `setup_runners.py upscale` patches the one import line.
+6. **KEEP misses soft 8mm faces** with its default detection. The runner ships a patch
+   (`runners/keep/patches/`) that makes detection confidence and minimum eye distance tunable; the setup applies it.
+7. **Disk full halfway through a reel.** The working files are lossless and large. Run long reels with `--clean`,
+   keep about 100 GB free, or move the reels to another drive (`my_reels/location.txt`); the run resumes.

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>02 · Deflicker, 8mm Restoration Guide</title>
+  <meta name="description" content="How temporal luminance normalization stops 8mm exposure flicker, with an interactive visualization of the rolling-mean smoothing and the 4×4 local upgrade.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div>
+    <div class="step-of">Step 02 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">02</span> · Photometric</div>
+      <h1>Stop the breathing</h1>
+      <p class="lead">8mm exposure pulses several times a second, the whole image
+        subtly brightens and darkens. We pull each frame back onto a smooth curve.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>exposure flicker</b></span>
+        <span class="chip tool"><span class="dot"></span>Technique: <b>two-pass luminance normalization</b></span>
+        <span class="chip file"><span class="dot"></span><b>photometric.py</b></span>
+      </div>
+    </header>
+
+    <p>The film never sat identically in the projector gate, and old dyes respond
+      unevenly to the lamp, so brightness <em>flickers</em> frame to frame. The cure
+      sounds paradoxical: we don't force every frame to the <em>same</em> brightness
+      (that would flatten a real sunset), we pull each frame toward a
+      <strong>temporally smoothed target</strong>. Slow, intended lighting changes
+      survive; the fast jitter gets averaged away.</p>
+
+    <!-- VIZ 1 ------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="340"></canvas>
+      <div class="legend">
+        <span><i style="background:#6a7180"></i>raw brightness (flickering)</span>
+        <span><i style="background:#e0b341"></i>smoothed target (rolling mean)</span>
+        <span><i style="background:#7fd18a"></i>corrected output</span>
+      </div>
+      <div class="controls">
+        <div class="control">
+          <label>Smoothing window <b id="wv">31</b> frames</label>
+          <input type="range" id="win" min="1" max="61" step="2" value="31">
+        </div>
+        <button class="btn on" id="fix">Correction: ON</button>
+      </div>
+      <div class="cap">Left tiles are a stand-in "frame": as-scanned pulses; corrected holds steady.
+        Widen the window and the target gets smoother; drop it to 1 and there's nothing to smooth against.</div>
+    </div>
+
+    <h2>The technique: measure once, apply once</h2>
+    <p>It's a clean example of <strong>two-pass streaming</strong>. First pass: stream
+      the shot and record just one number per frame, its perceptual brightness
+      (green weighed far above blue, per BT.601):</p>
+    <pre><code>lum = [float(frame.mean(axis=(0,1)) @ _BGR_LUMA) for frame in read_frames(src)]
+target = rolling_mean(lum, window=31)          # the smooth curve
+gain   = clip(target / lum, 0.5, 2.0)          # per-frame nudge, safety-clamped</code></pre>
+    <p>Second pass: multiply every pixel of frame <em>i</em> by <code>gain[i]</code>.
+      The same gain hits all three channels, so <strong>color is untouched</strong>, 
+      we only move brightness. The <code>0.5×-2.0×</code> clamp stops a single freak
+      dark or blown frame from exploding.</p>
+
+    <h2>The upgrade: flicker is often <em>local</em></h2>
+    <p>A single gain for the whole frame misses the classic 8mm ailment, a projector
+      lamp <strong>hot spot</strong>, or one edge of the film fading differently, so the
+      left side breathes while the right sits still. The v2 pipeline measures a
+      <strong>4×4 grid</strong> of gains, smooths each independently, and blends them
+      back into a smooth full-frame map.</p>
+
+    <!-- VIZ 2 ------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c2" height="300"></canvas>
+      <div class="controls">
+        <button class="btn" id="mGlobal">Global gain (one number)</button>
+        <button class="btn on" id="mTiled">Tiled 4×4 (local)</button>
+        <div class="control" style="flex:0 0 100%;">
+          <label>Residual local flicker <b id="fl"></b></label>
+        </div>
+      </div>
+      <div class="cap">A drifting lamp hot-spot makes tiles pulse out of sync. One global gain
+        can't calm them; the 4×4 grid evens each tile, while a ±15% clamp stops it inventing a vignette.</div>
+    </div>
+
+    <div class="note trap"><b>The trap we walked up to:</b> if the tiles drift too far
+      apart, you trade flicker for a <b>breathing vignette</b>, a slow brightness
+      gradient sloshing around the frame, subtler but more annoying. So each tile's gain
+      is clamped to within <b>±15%</b> of the frame's global gain. Calm the local
+      flicker; never invent a spotlight. Measured result: <b>local flicker −24%</b>, no
+      vignette.</p></div>
+
+    <div class="dials"><b>Family recipe dials:</b> <code>window: 31</code> (~1.7 s, wide
+      enough to treat pulsing as noise, narrow enough to follow a real lighting change),
+      <code>tiles: 4</code>, <code>tile_spread: 0.15</code>.</div>
+
+    <div class="pager">
+      <a class="prev" href="01-stabilize.html"><div class="k">◂ Previous</div><div class="v">01 · Stabilize</div></a>
+      <a class="next" href="03-scratch.html"><div class="k">Next ▸</div><div class="v">03 · Scratch</div></a>
+    </div>
+  </div>
+
+<script>
+// ---- helpers --------------------------------------------------------------
+function fitCanvas(cv){
+  const dpr = Math.min(2, window.devicePixelRatio||1);
+  const w = cv.clientWidth;
+  cv.width = w*dpr; cv.height = (+cv.getAttribute('height'))*dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
+  return {g, W:w, H:+cv.getAttribute('height')};
+}
+const lerp=(a,b,t)=>a+(b-a)*t, clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+
+// ---- VIZ 1: global flicker + rolling-mean smoothing -----------------------
+(function(){
+  const cv=document.getElementById('c1');
+  const winEl=document.getElementById('win'), wv=document.getElementById('wv');
+  const fixBtn=document.getElementById('fix');
+  let win=31, fixOn=true, t=0;
+  const hist=[];                 // {raw}
+  winEl.oninput=()=>{ win=+winEl.value; wv.textContent=win; };
+  fixBtn.onclick=()=>{ fixOn=!fixOn; fixBtn.textContent='Correction: '+(fixOn?'ON':'OFF');
+                       fixBtn.classList.toggle('on',fixOn); };
+
+  function brightness(x){                     // 0..1
+    const slow = 0.13*Math.sin(x*0.012) + 0.10*Math.sin(x*0.004+2); // intended drift
+    const flick= 0.10*Math.sin(x*0.85) + 0.06*Math.sin(x*1.9+1)
+               + 0.05*Math.sin(x*3.3+0.5);                          // the pulsing
+    return clamp(0.5+slow+flick,0.05,0.98);
+  }
+  function draw(){
+    const {g,W,H}=fitCanvas(cv);
+    t+=1; hist.push(brightness(t)); if(hist.length>240) hist.shift();
+    g.clearRect(0,0,W,H);
+    const padL=150, padR=16, padT=18, padB=22, gw=W-padL-padR, gh=H-padT-padB;
+    // grid
+    g.strokeStyle='#1c2130'; g.lineWidth=1;
+    for(let i=0;i<=4;i++){ const y=padT+gh*i/4; g.beginPath(); g.moveTo(padL,y); g.lineTo(padL+gw,y); g.stroke(); }
+    const n=hist.length, X=i=>padL+gw*i/239, Y=v=>padT+gh*(1-v);
+    // rolling mean (centered, edge-shrinking)
+    const half=(win-1)/2, tgt=hist.map((_,i)=>{ let s=0,c=0;
+      for(let k=-half;k<=half;k++){const j=i+k; if(j>=0&&j<n){s+=hist[j];c++;}} return s/c; });
+    const out=hist.map((v,i)=> fixOn? clamp(v*clamp(tgt[i]/v,0.5,2),0,1) : v);
+    // raw
+    g.strokeStyle='#6a7180'; g.lineWidth=1.5; g.beginPath();
+    hist.forEach((v,i)=> i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v))); g.stroke();
+    // target
+    g.strokeStyle='#e0b341'; g.lineWidth=2.5; g.beginPath();
+    tgt.forEach((v,i)=> i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v))); g.stroke();
+    // corrected
+    if(fixOn){ g.strokeStyle='#7fd18a'; g.lineWidth=2; g.beginPath();
+      out.forEach((v,i)=> i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v))); g.stroke(); }
+    // frame preview tiles (left)
+    const raw=hist[n-1], cor=out[n-1];
+    drawFrame(g, 12, padT+4, 62, gh*0.46, raw, 'as scanned');
+    drawFrame(g, 12, padT+gh*0.5+8, 62, gh*0.46, cor, 'corrected');
+    requestAnimationFrame(draw);
+  }
+  function drawFrame(g,x,y,w,h,b,label){
+    g.save(); g.beginPath();
+    (g.roundRect? g.roundRect(x,y,w,h,6): g.rect(x,y,w,h)); g.clip();
+    // tiny scene: sky gradient + a 'sun' + ground, all scaled by brightness b
+    const grd=g.createLinearGradient(0,y,0,y+h);
+    grd.addColorStop(0,`rgb(${90*b|0},${120*b|0},${170*b|0})`);
+    grd.addColorStop(.6,`rgb(${200*b|0},${180*b|0},${150*b|0})`);
+    grd.addColorStop(1,`rgb(${70*b|0},${55*b|0},${40*b|0})`);
+    g.fillStyle=grd; g.fillRect(x,y,w,h);
+    g.fillStyle=`rgb(${255*b|0},${240*b|0},${200*b|0})`;
+    g.beginPath(); g.arc(x+w*0.72,y+h*0.32,7,0,7); g.fill();
+    g.restore();
+    g.fillStyle='#9aa2b1'; g.font='10px system-ui'; g.textAlign='left';
+    g.fillText(label, x, y+h+13);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+
+// ---- VIZ 2: global vs tiled (local) deflicker -----------------------------
+(function(){
+  const cv=document.getElementById('c2'), fl=document.getElementById('fl');
+  const bG=document.getElementById('mGlobal'), bT=document.getElementById('mTiled');
+  let tiled=true, t=0; const N=4;
+  bG.onclick=()=>{tiled=false; bG.classList.add('on'); bT.classList.remove('on');};
+  bT.onclick=()=>{tiled=true; bT.classList.add('on'); bG.classList.remove('on');};
+
+  function tileRaw(i,j,x){                 // brightness of tile (i,j) at time x
+    const hx=1.5+1.4*Math.sin(x*0.02), hy=1.5+1.0*Math.cos(x*0.017); // drifting hotspot
+    const d=Math.hypot(i-hx,j-hy), hot=0.9-0.11*d;                    // lamp falloff
+    const flick=0.07*Math.sin(x*0.9 + (i*7+j*13));                    // per-tile pulsing
+    return clamp(hot+flick,0.08,1);
+  }
+  const buf=[];                            // history of tile grids for rolling mean
+  function draw(){
+    const {g,W,H}=fitCanvas(cv); t+=1;
+    const grid=[]; for(let i=0;i<N;i++){grid[i]=[]; for(let j=0;j<N;j++) grid[i][j]=tileRaw(i,j,t);}
+    buf.push(grid); if(buf.length>28) buf.shift();
+    // rolling-mean targets per tile + global
+    const tgt=[], gAll=[]; let rawMean=0, tgtMean=0;
+    for(let i=0;i<N;i++){tgt[i]=[]; for(let j=0;j<N;j++){ let s=0; buf.forEach(b=>s+=b[i][j]);
+      tgt[i][j]=s/buf.length; rawMean+=grid[i][j]; tgtMean+=tgt[i][j]; }}
+    rawMean/=N*N; tgtMean/=N*N;
+    const gGlobal=clamp(tgtMean/rawMean,0.5,2);
+    // draw the frame of tiles, corrected
+    const size=Math.min(W-140, H-20), ox=(W-size-120)/2+0, oy=10, ts=size/N;
+    let resid=0;
+    for(let i=0;i<N;i++)for(let j=0;j<N;j++){
+      const raw=grid[i][j]; let out;
+      if(tiled){ let gg=clamp(tgt[i][j]/raw,0.5,2); gg=clamp(gg, gGlobal*0.85, gGlobal*1.15); out=clamp(raw*gg,0,1); }
+      else out=clamp(raw*gGlobal,0,1);
+      resid+=Math.abs(out-tgt[i][j]);   // distance from this tile's own smoothed target
+      const b=out, x=ox+j*ts, y=oy+i*ts;
+      g.fillStyle=`rgb(${255*b|0},${242*b|0},${205*b|0})`; g.fillRect(x+1,y+1,ts-2,ts-2);
+    }
+    // gain readout panel
+    const px=ox+size+22, py=oy;
+    g.fillStyle='#9aa2b1'; g.font='12px system-ui'; g.textAlign='left';
+    g.fillText(tiled?'per-tile gains':'one global gain', px, py+14);
+    g.font='11px '+getComputedStyle(document.body).getPropertyValue('--mono');
+    if(tiled){ for(let i=0;i<N;i++)for(let j=0;j<N;j++){ let gg=clamp(tgt[i][j]/grid[i][j],0.5,2);
+        gg=clamp(gg,gGlobal*0.85,gGlobal*1.15);
+        g.fillStyle='#57c7c7'; g.fillText(gg.toFixed(2), px+j*30, py+38+i*18); } }
+    else { g.fillStyle='#e0b341'; g.font='26px '+getComputedStyle(document.body).getPropertyValue('--mono');
+      g.fillText('×'+gGlobal.toFixed(2), px, py+56); }
+    fl.textContent = (resid/(N*N)).toFixed(3) + (tiled?'  (calmed)':'  (still pumping)');
+    fl.style.color = tiled? '#7fd18a':'#e0685f';
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>

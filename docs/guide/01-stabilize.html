@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>01 · Stabilize · 8mm Restoration Guide</title>
+  <meta name="description" content="How two-pass vid.stab cancels 8mm gate weave and handheld shake while keeping the camera's intended pans, with an interactive smoothing-window demo.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div><div class="step-of">Step 01 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">01</span> · Stabilize</div>
+      <h1>Hold the frame still</h1>
+      <p class="lead">The film never sat perfectly in the projector gate, so the whole
+        picture jitters a few pixels every frame, plus handheld shake on top.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>gate weave and shake</b></span>
+        <span class="chip tool"><span class="dot"></span>Technique: <b>vid.stab, two passes</b></span>
+        <span class="chip file"><span class="dot"></span><b>stabilize.py</b></span>
+      </div>
+    </header>
+
+    <p>Stabilization runs in two passes. <strong>Pass 1
+      (<code>vidstabdetect</code>)</strong> watches the whole shot and records how the
+      image moves frame to frame. Nothing is changed yet; it is pure analysis.
+      <strong>Pass 2 (<code>vidstabtransform</code>)</strong> reads that motion track,
+      <em>smooths</em> it, and shifts each frame to cancel the jitter.</p>
+
+    <p>The key parameter is the <strong>smoothing window</strong>. Keep it small and it
+      <em>follows</em> the camera's real pan while cancelling only the fast wobble riding
+      on top. Make it large and it tries to lock the scene rigidly, fighting the intended
+      motion and swinging black edges into view (which then need a corrective zoom).</p>
+
+    <!-- VIZ --------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="360"></canvas>
+      <div class="legend">
+        <span><i style="background:#6a7180"></i>raw camera path (pan + wobble)</span>
+        <span><i style="background:#e0b341"></i>smoothed path (what we keep)</span>
+      </div>
+      <div class="controls">
+        <div class="control">
+          <label>Smoothing window <b id="wv">5</b> frames (±)</label>
+          <input type="range" id="win" min="1" max="30" step="1" value="5">
+        </div>
+      </div>
+      <div class="cap">Left: the shot as scanned, the scene shakes in the frame. Right: stabilized, the
+        shake is gone while the slow pan is kept. Widen the window and it locks harder, but the correction
+        grows and a black edge is exposed (that is when a zoom-crop becomes necessary).</div>
+    </div>
+
+    <div class="dials"><b>Family recipe dials:</b> <code>smoothing: 5</code> (±5 frames,
+      local stabilization that follows real pans), <code>optzoom: 0</code> (no corrective
+      zoom, so the original framing is preserved exactly).</div>
+
+    <div class="pager">
+      <a class="prev" href="../index.html"><div class="k">◂ Back</div><div class="v">Guide home</div></a>
+      <a class="next" href="02-deflicker.html"><div class="k">Next ▸</div><div class="v">02 · Deflicker</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+
+(function(){
+  const cv=document.getElementById('c1'), winEl=document.getElementById('win'), wv=document.getElementById('wv');
+  let win=5, t=0; const hx=[], hy=[];
+  winEl.oninput=()=>{win=+winEl.value; wv.textContent=win;};
+  const panX = t=>46*Math.sin(t*0.008);                                     // slow intended pan
+  const wobX = t=>9*Math.sin(t*0.6)+5*Math.sin(t*1.5+1)+3*Math.sin(t*2.7);  // horizontal shake
+  const wobY = t=>7*Math.sin(t*0.8+2)+4*Math.sin(t*1.9+0.5);               // vertical shake
+
+  function scene(g,x,y,w,h,dx,dy){
+    g.save(); g.beginPath(); g.rect(x,y,w,h); g.clip();
+    const sky=g.createLinearGradient(0,y,0,y+h);
+    sky.addColorStop(0,'#2b3a55'); sky.addColorStop(.62,'#8a7358'); sky.addColorStop(1,'#3a2e22');
+    g.fillStyle=sky; g.fillRect(x,y,w,h);
+    const cx=x-dx, cy=y-dy;                          // whole scene shifts with camera motion
+    g.fillStyle='#e9d18a'; g.beginPath(); g.arc(cx+w*0.32, cy+h*0.28, 16, 0, 7); g.fill();          // sun
+    g.fillStyle='#2f4536';
+    for(let i=-1;i<4;i++){ g.beginPath(); g.arc(cx+i*150+40, cy+h*0.82, 95, Math.PI, 0); g.fill(); }// hills
+    g.fillStyle='#233b1c'; g.fillRect(x-40, cy+h*0.80, w+80, h);                                     // ground
+    g.fillStyle='#7a5240'; g.fillRect(cx+w*0.58, cy+h*0.46, 64, 52);                                 // house
+    g.fillStyle='#93382b'; g.beginPath(); g.moveTo(cx+w*0.58-8, cy+h*0.46);
+      g.lineTo(cx+w*0.58+32, cy+h*0.30); g.lineTo(cx+w*0.58+72, cy+h*0.46); g.closePath(); g.fill();
+    g.fillStyle='#3a2a18'; g.fillRect(cx+w*0.28, cy+h*0.52, 8, 42);                                  // tree
+    g.fillStyle='#24401f'; g.beginPath(); g.arc(cx+w*0.28+4, cy+h*0.50, 24, 0, 7); g.fill();
+    g.restore();
+    g.strokeStyle='#3a4152'; g.strokeRect(x+.5,y+.5,w-1,h-1);
+  }
+  function draw(){
+    const {g,W,H}=fitCanvas(cv); t+=1;
+    hx.push(panX(t)+wobX(t)); hy.push(wobY(t));
+    if(hx.length>280){ hx.shift(); hy.shift(); }
+    const n=hx.length, half=win;                     // slider value = ± frames (matches recipe 'smoothing')
+    const di=n-1-half;                               // display a slightly delayed frame so a CENTERED window fits
+    let rx,ry,sx,sy;
+    if(di-half<0){ rx=hx[n-1]; ry=hy[n-1]; sx=rx; sy=ry; }
+    else { rx=hx[di]; ry=hy[di]; let ax=0,ay=0;
+      for(let k=-half;k<=half;k++){ ax+=hx[di+k]; ay+=hy[di+k]; }
+      sx=ax/(2*half+1); sy=ay/(2*half+1); }
+    g.clearRect(0,0,W,H);
+    const vw=(W-60)/2, vh=155, vy=14;
+    scene(g, 20, vy, vw, vh, rx, ry);                // as scanned: 2D shake
+    scene(g, 40+vw, vy, vw, vh, sx, sy);             // stabilized: steady
+    const shift=rx-sx;                               // horizontal correction -> exposed edge
+    if(Math.abs(shift)>2){ g.fillStyle='#000'; const s=Math.min(Math.abs(shift),vw);
+      if(shift>0) g.fillRect(40+vw, vy, s, vh); else g.fillRect(40+vw+vw-s, vy, s, vh); }
+    g.fillStyle='#9aa2b1'; g.font='12px system-ui'; g.textAlign='center';
+    g.fillText('as scanned (shakes)', 20+vw/2, vy+vh+18);
+    g.fillText('stabilized (steady)', 40+vw+vw/2, vy+vh+18);
+    if(Math.abs(shift)>15){ g.fillStyle='#e0685f'; g.font='11px system-ui';
+      g.fillText('black edge exposed, needs a zoom-crop', 40+vw+vw/2, vy+vh+34); }
+    // horizontal path graph
+    const gy=vy+vh+50, gh=H-gy-8, mid=gy+gh/2, X=i=>20+(W-40)*i/(n-1||1), Y=v=>mid-v*1.0;
+    g.strokeStyle='#1c2130'; g.beginPath(); g.moveTo(20,mid); g.lineTo(W-20,mid); g.stroke();
+    g.strokeStyle='#6a7180'; g.lineWidth=1.5; g.beginPath();
+    hx.forEach((v,i)=> i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v))); g.stroke();
+    g.strokeStyle='#e0b341'; g.lineWidth=2.5; g.beginPath();
+    hx.forEach((_,i)=>{ let a=0,c=0; for(let k=-half;k<=half;k++){const j=i+k; if(j>=0&&j<n){a+=hx[j];c++;}}
+      const v=a/c; i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v)); }); g.stroke();
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>

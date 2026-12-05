@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bring your 8mm family films back to life</title>
+<meta name="description" content="Restore your scanned 8mm home movies with AI on your own NVIDIA PC. An AI chat installs everything and guides you; you judge the result.">
+<style>
+  :root {
+    --bg: #f7f8fb;
+    --panel: #ffffff;
+    --ink: #17202e;
+    --muted: #556173;
+    --line: #dfe4ec;
+    --accent: #0a7f8f;
+    --accent-ink: #ffffff;
+    --accent-soft: #e2f4f6;
+    --warm: #b4580c;
+    --warm-soft: #fdf0e3;
+    --code-bg: #101722;
+    --code-ink: #e6edf5;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 16px rgba(16, 24, 40, .06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e131b;
+      --panel: #161d28;
+      --ink: #e9eef5;
+      --muted: #a3afc0;
+      --line: #273142;
+      --accent: #4cc9d9;
+      --accent-ink: #062228;
+      --accent-soft: #11303a;
+      --warm: #f2a65a;
+      --warm-soft: #33251a;
+      --code-bg: #0a0f16;
+      --shadow: none;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e131b; --panel: #161d28; --ink: #e9eef5; --muted: #a3afc0; --line: #273142;
+    --accent: #4cc9d9; --accent-ink: #062228; --accent-soft: #11303a; --warm: #f2a65a; --warm-soft: #33251a;
+    --code-bg: #0a0f16; --shadow: none;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", "Heebo", Arial, sans-serif;
+    font-size: 17px;
+    line-height: 1.7;
+  }
+  a { color: var(--accent); }
+  img { max-width: 100%; display: block; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+
+  /* top bar */
+  .top {
+    position: sticky; top: 0; z-index: 10;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; }
+  .brand { font-weight: 700; display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
+  .brand-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 -3px 0 rgba(0,0,0,.2); }
+  .lang-switch { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .lang-switch button {
+    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px;
+    padding: 4px 14px; cursor: pointer; min-height: 32px;
+  }
+  .lang-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+  /* hero */
+  .hero { padding: 48px 0 32px; }
+  .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 40px; align-items: center; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 15px; letter-spacing: .02em; }
+  h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.2; margin: 8px 0 16px; }
+  .lead { color: var(--muted); font-size: 19px; max-width: 34em; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 600;
+    border-radius: 10px; padding: 11px 20px; border: 1px solid var(--accent); min-height: 44px;
+  }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { color: var(--accent); background: transparent; }
+  .hero-img { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); aspect-ratio: 534 / 318; }
+  .frame { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .pair h3 { font-size: 15px; color: var(--muted); margin-bottom: 8px; }
+  .reel { margin-top: 28px; }
+  .reel > p { color: var(--muted); margin-bottom: 12px; }
+  .hero-img img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .updated { display: inline-flex; gap: 8px; margin-top: 20px; font-size: 14px; color: var(--muted); text-decoration: none; }
+  .updated b { color: var(--ink); font-weight: 600; }
+
+  /* sections */
+  section { padding: 44px 0; scroll-margin-top: 56px; }  /* the sticky header must not cover a heading jumped to */
+  section + section { border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(24px, 3.4vw, 32px); line-height: 1.3; margin-bottom: 8px; }
+  .sub { color: var(--muted); max-width: 44em; margin-bottom: 24px; }
+  h3 { font-size: 19px; margin-bottom: 6px; }
+  .grid { display: grid; gap: 16px; }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; box-shadow: var(--shadow); }
+  .card p { color: var(--muted); font-size: 16px; }
+  .icon { font-size: 26px; line-height: 1; margin-bottom: 10px; }
+
+  /* steps */
+  .step { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; margin-bottom: 28px; }
+  .num {
+    width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 20px;
+  }
+  .step p, .step li { color: var(--muted); }
+  .step ul { padding-inline-start: 20px; margin-top: 6px; }
+  .check { font-size: 15px; margin-top: 8px; color: var(--ink) !important; }
+  .check::before { content: "✓ "; color: var(--accent); font-weight: 700; }
+
+  .video { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+  .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .wiring { border-radius: 12px; border: 1px solid var(--line); background: #fff; padding: 12px; width: 100%; max-width: 900px; margin: 0 auto; }
+  .block-title { margin: 28px 0 12px; }
+
+  /* "what is a terminal" explainer */
+  .explain { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-top: 12px; }
+  .explain h4 { font-size: 17px; margin-bottom: 6px; }
+  .explain p, .explain li { color: var(--muted); font-size: 16px; }
+  .explain ol { padding-inline-start: 22px; margin-top: 6px; }
+  .explain li + li { margin-top: 6px; }
+  .prompt-demo {
+    direction: ltr; text-align: left; background: var(--code-bg); color: var(--code-ink); border-radius: 8px;
+    padding: 10px 14px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 14px; margin: 8px 0; overflow-x: auto;
+  }
+  .prompt-demo .cursor { display: inline-block; width: 8px; height: 15px; background: var(--code-ink); vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .prompt-demo .cursor { animation: none; } }
+  kbd {
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 14px; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; background: var(--bg); color: var(--ink);
+    direction: ltr; unicode-bidi: isolate;
+  }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 32px; }
+  .stage-tag {
+    display: inline-block; font-size: 14px; font-weight: 700; color: var(--accent); background: var(--accent-soft);
+    border-radius: 999px; padding: 2px 12px; margin-bottom: 8px;
+  }
+  .lessons { columns: 2; column-gap: 32px; padding-inline-start: 20px; color: var(--muted); }
+  .lessons li { break-inside: avoid; }
+  @media (max-width: 520px) { .lessons { columns: 1; } }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { text-align: start; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  td code, .pin { font-family: Consolas, "Cascadia Mono", monospace; font-weight: 600; color: var(--accent); }
+
+  pre {
+    direction: ltr; text-align: left; background: var(--code-bg); color: var(--code-ink);
+    border-radius: 10px; padding: 16px 18px; overflow-x: auto; font-size: 15px; line-height: 1.6;
+    font-family: Consolas, "Cascadia Mono", monospace; position: relative; margin-top: 10px;
+  }
+  .copy {
+    position: absolute; top: 8px; right: 8px; font: inherit; font-size: 13px; cursor: pointer;
+    background: rgba(255,255,255,.1); color: var(--code-ink); border: 1px solid rgba(255,255,255,.2);
+    border-radius: 6px; padding: 2px 10px; min-height: 30px;
+  }
+  .say {
+    margin-top: 10px; background: var(--accent-soft); border-inline-start: 4px solid var(--accent);
+    border-radius: 8px; padding: 14px 18px; font-size: 22px; font-weight: 700; color: var(--ink);
+  }
+  .note { align-self: start; background: var(--warm-soft); border-radius: 10px; padding: 14px 18px; color: var(--ink); font-size: 16px; }
+  .note b { color: var(--warm); }
+
+  .who td:first-child { width: 50%; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 15px; }
+
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; }
+
+  @media (max-width: 860px) {
+    .hero .wrap, .g2 { grid-template-columns: minmax(0, 1fr); }
+    .g4, .g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    body { font-size: 16px; }
+    .wrap { padding: 0 16px; }
+    .g4, .g3 { grid-template-columns: minmax(0, 1fr); }
+    .step { grid-template-columns: 36px minmax(0, 1fr); gap: 12px; }
+    .num { width: 34px; height: 34px; font-size: 17px; }
+    .say { font-size: 19px; }
+    .brand-name { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-name">Bring your 8mm family films back to life</span></a>
+  </div>
+</header>
+
+<main id="top">
+
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">A BKM: a best known method, with an AI to run it</div>
+      <h1>Bring your 8mm family films back to life</h1>
+      <p class="lead">You bring a scanned reel and a PC with an NVIDIA graphics card. An AI chat installs everything, restores the film shot by shot, and shows you a before/after. You say what you like; it tunes. Then your PC restores the whole reel overnight.</p>
+      <div class="cta">
+        <a class="btn primary" href="#ai">Get started</a>
+        <a class="btn ghost" href="#have">What you get</a>
+      </div>
+      <!-- last-updated:start --><a class="updated" href="https://github.com/avisalmon/Restore8mmBKM/blob/main/docs/lessons_log.md"><b>Last updated 5 December 2026</b> · 3 new lessons · See what's new &rarr;</a><!-- last-updated:end -->
+    </div>
+    <div><div class="frame"><iframe src="https://www.youtube.com/embed/TmMWvGCPFOc?autoplay=1&amp;mute=1&amp;playsinline=1&amp;loop=1&amp;playlist=TmMWvGCPFOc" title="A restored 8mm reel: original and restored" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><p class="sub" style="margin-top:8px;font-size:14px">A real family reel, original and restored with the Family recipe of this BKM.</p></div>
+  </div>
+</div>
+
+<section id="have">
+  <div class="wrap">
+    <h2>What you will have</h2>
+    <p class="sub">Your own reel, restored on your own computer. Nothing is uploaded anywhere.</p>
+    <div class="grid g4">
+      <div class="card"><h3>Steady and even</h3><p>The film's jitter in the camera gate is gone, and the brightness no longer pumps from frame to frame. Every shot is corrected on its own.</p></div>
+      <div class="card"><h3>Clean</h3><p>Dust specks, scratches and heavy grain removed, while real motion stays sharp.</p></div>
+      <div class="card"><h3>Natural color, smooth motion</h3><p>Faded color casts removed, skin tones kept warm, and an AI draws the in-between frames so 18 fps moves twice as smoothly.</p></div>
+      <div class="card"><h3>A file for the TV</h3><p>A small, high-quality AV1 file, an H.264 copy that plays anywhere, and the exact recipe used, so you can repeat it on the next reel.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="examples">
+  <div class="wrap">
+    <h2>Real reels, before and after</h2>
+    <p class="sub">Two real family reels, restored with this BKM on a laptop with an RTX 4060 (8 GB). Same scans, nothing else changed.</p>
+    <div class="reel">
+      <p><b>Sample reel A</b>: original scan and the Family recipe.</p>
+      <div class="grid g2 pair">
+        <div><h3>Original scan</h3><div class="frame"><iframe src="https://www.youtube.com/embed/zCWxwZxqGpI?playsinline=1" title="Sample reel A, original scan" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div></div>
+        <div><h3>Restored (Family)</h3><div class="frame"><iframe src="https://www.youtube.com/embed/hVP_h0IPO_w?playsinline=1" title="Sample reel A, restored" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div></div>
+      </div>
+    </div>
+    <div class="reel">
+      <p><b>Sample reel B</b>: the original, a first attempt, and the Family recipe that came out of tuning it.</p>
+      <div class="grid g3 pair">
+        <div><h3>Original scan</h3><div class="frame"><iframe src="https://www.youtube.com/embed/eGjV5tZjyj8?playsinline=1" title="Sample reel B, original scan" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div></div>
+        <div><h3>First attempt</h3><div class="frame"><iframe src="https://www.youtube.com/embed/WKrdCfXaDGo?playsinline=1" title="Sample reel B, first attempt" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div></div>
+        <div><h3>Family recipe</h3><div class="frame"><iframe src="https://www.youtube.com/embed/xmlY4PyK5G0?playsinline=1" title="Sample reel B, Family recipe" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="need">
+  <div class="wrap">
+    <h2>What you need</h2>
+    <p class="sub">Check these before anything else. The first one is a must.</p>
+    <div class="grid g2">
+      <div class="card"><h3>An NVIDIA graphics card with 8 GB or more</h3><p>A Windows PC with an NVIDIA GPU (GeForce RTX 3060, 4060 or newer, with at least 8 GB of its own memory). The AI stages run on it. <i>How to check:</i> Task Manager, Performance, GPU: the name says NVIDIA and "Dedicated GPU memory" says 8 GB or more. No NVIDIA card: this BKM is not for this PC.</p></div>
+      <div class="card"><h3>Your film, already scanned</h3><p>A video file of the reel, frame by frame, from a lab or a scanner. Scanning is not part of this BKM, but the scan sets the ceiling for the result: <a href="https://github.com/avisalmon/Restore8mmBKM/blob/main/docs/getting_a_good_scan.md">read what to ask a lab for</a> before you order one.</p></div>
+      <div class="card"><h3>Disk space</h3><p>About 10 GB for the tools, and about 100 GB free while a 15-minute reel is being restored (the working files are lossless). An external drive works.</p></div>
+      <div class="card"><h3>Time</h3><p>About an hour to set up, once. A 30-second sample takes about 25 minutes. A 15-minute reel takes about 9 hours with the Family recipe on an RTX 4060 laptop: start it in the evening, watch it in the morning.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="ai">
+  <div class="wrap">
+    <h2>Get your computer ready, once</h2>
+    <p class="sub">About 30 minutes, no prior knowledge. After that the chat does the work and tells you what to click. A Windows computer is recommended.</p>
+
+    <div class="step"><div class="num">1</div><div>
+      <h3>Install VS Code</h3>
+      <p>VS Code is a program for writing code, and the chat will live inside it. Download from <a href="https://code.visualstudio.com" target="_blank" rel="noopener">code.visualstudio.com</a>, run the installer and click Next until it finishes.</p>
+    </div></div>
+
+    <div class="step"><div class="num">2</div><div>
+      <h3>Install Git</h3>
+      <p>Git is a tool that copies projects from the internet to your computer, and keeps them updated. Download from <a href="https://git-scm.com/downloads" target="_blank" rel="noopener">git-scm.com</a>, run it and click Next on every screen (the defaults are fine). Then close VS Code and open it again.</p>
+    </div></div>
+
+    <div class="step"><div class="num">3</div><div>
+      <h3>Add an AI chat (one of the two)</h3>
+      <ul>
+        <li><b>Claude Code</b>: in VS Code click the four-squares icon on the side (Extensions), search "Claude Code", click Install, and sign in with a Claude account.</li>
+        <li><b>GitHub Copilot</b>: needs a free <a href="https://github.com/signup" target="_blank" rel="noopener">GitHub</a> account. In VS Code click the person icon at the bottom of the side bar, sign in to GitHub, open the chat and set it to <b>Agent</b> mode.</li>
+      </ul>
+      <p class="check">It works when you type hello in the chat and it answers.</p>
+    </div></div>
+
+    <div class="step"><div class="num">4</div><div>
+      <h3>Copy the project to your computer, with clicks only</h3>
+      <ol style="padding-inline-start:20px; color:var(--muted)">
+        <li>In VS Code press <bdi dir="ltr"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></bdi>. A search box opens at the top.</li>
+        <li>Type <b>Git: Clone</b> and press Enter.</li>
+        <li>Paste this address and press Enter:
+<pre><button class="copy" type="button">Copy</button><code>https://github.com/avisalmon/Restore8mmBKM.git</code></pre></li>
+        <li>Choose a folder to keep it in (Documents is fine) and click <b>Select as Repository Destination</b>.</li>
+        <li>When the message appears at the bottom, click <b>Open</b>, then <b>Yes, I trust the authors</b>.</li>
+      </ol>
+      <p class="check">The project's files show on the left, for example README.md and CLAUDE.md.</p>
+
+      <details>
+        <summary>Or: the same with the terminal (the command line)</summary>
+        <div class="explain">
+          <h4>What is a terminal?</h4>
+          <p>A terminal (also called the "command line") is a window where you give the computer instructions by typing, instead of clicking with the mouse. You type a line, press Enter, and the computer does it. Nothing to fear: it only does what you type.</p>
+          <h4 style="margin-top:12px">How to open it in VS Code</h4>
+          <p>In the top menu: <b>Terminal</b>, then <b>New Terminal</b>. (Or the keys <bdi dir="ltr"><kbd>Ctrl</kbd>+<kbd>`</kbd></bdi>, the key under Esc.) A panel opens at the bottom of the screen, with a line like this:</p>
+          <div class="prompt-demo">PS C:\Users\you&gt; <span class="cursor"></span></div>
+          <p>That line is called the "prompt": the computer is waiting for your instruction.</p>
+          <h4 style="margin-top:12px">How to use it</h4>
+          <ol>
+            <li>Click inside the terminal panel so it receives your typing.</li>
+            <li>Copy one line (the Copy button) and paste it into the terminal with <bdi dir="ltr"><kbd>Ctrl</kbd>+<kbd>V</kbd></bdi> or a right-click.</li>
+            <li>Press Enter, and wait until the prompt line appears again. That's the sign the instruction finished.</li>
+            <li>Red text = an error. No big deal: copy it into the chat and it will explain.</li>
+          </ol>
+          <p style="margin-top:10px">The four lines that copy and open the project, one after the other:</p>
+<pre><button class="copy" type="button">Copy</button><code>mkdir C:\bkm
+cd C:\bkm
+git clone https://github.com/avisalmon/Restore8mmBKM.git
+code Restore8mmBKM</code></pre>
+          <p>What each line does: makes a folder called bkm, goes into it, copies the project into it, and opens it in VS Code.</p>
+        </div>
+      </details>
+    </div></div>
+
+    <div class="step"><div class="num">5</div><div>
+      <h3>Open the chat and type:</h3>
+      <div class="say">Tell me what to do</div>
+      <p style="margin-top:10px">That's it. From here the chat leads, step by step. Back tomorrow? Type the same sentence and it continues where you stopped.</p>
+      <div class="explain">
+        <h4>From now on you don't type commands</h4>
+        <p>The chat runs the commands itself, in VS Code's terminal. Before each one it shows what it wants to run and asks permission (Allow / Run). Read it, and click to approve. If something is unclear, ask it: "What does this command do?"</p>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<section id="who">
+  <div class="wrap">
+    <h2>Who does what</h2>
+    <p class="sub">You decide. The chat does the rest, and explains why.</p>
+    <div class="card">
+      <table class="who">
+        <thead><tr><th>You</th><th>The chat</th></tr></thead>
+        <tbody>
+          <tr><td>Install VS Code, Git and a chat, and copy the project</td><td>Installs everything else and checks it all works</td></tr>
+          <tr><td>Click "Yes" and Allow when asked</td><td>Does the work, reads the results and fixes errors</td></tr>
+          <tr><td>Decide what you want, and change things yourself</td><td>Teaches as it goes, and gives small challenges</td></tr>
+          <tr><td>Bring the scanned file and say where it is</td><td>Copies it in (the original is never touched), checks resolution, frame rate and duplicated frames</td></tr>
+          <tr><td>Watch the before/after and say what you see</td><td>Turns "too smooth" or "too blue" into one recipe change, reruns, shows you again</td></tr>
+          <tr><td>Leave the PC on and plugged in overnight</td><td>Runs the whole reel, resumes after a crash, checks every stage really worked</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="good-to-know">
+  <div class="wrap">
+    <h2>Good to know</h2>
+    <div class="grid g3">
+      <div class="card"><h3>Always up to date</h3><p>The guide keeps improving. Every session, the chat first pulls the newest version. Your work lives in my_reels, which updates never touch.</p></div>
+      <div class="card"><h3>You stay in charge</h3><p>Nothing irreversible happens without your OK, and no password or key goes through the chat.</p></div>
+      <div class="card"><h3>Honest status</h3><p>Tested end to end on one PC (Windows 11, RTX 4060 laptop, 8 GB): the setup from scratch, the smoke test, and a real reel's sample. The full reels shown above were restored with the same recipes in the workshop repo this BKM came from. Not tested yet: a PC with nothing installed, other GPUs, GitHub Copilot. <a href="https://github.com/avisalmon/Restore8mmBKM/blob/main/docs/backlog.md">Details</a>.</p></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>By Avi Salmon · open source (MIT)</span>
+    <span><a href="https://github.com/avisalmon/Restore8mmBKM">GitHub</a> · <a href="https://github.com/avisalmon/Restore8mmBKM/blob/main/docs/journey.md">The full journey</a></span>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    document.querySelectorAll(".copy").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var text = btn.parentElement.querySelector("code").innerText;
+        navigator.clipboard.writeText(text).then(function () {
+          btn.textContent = "✓";
+          setTimeout(function () { btn.textContent = "Copy"; }, 1500);
+        });
+      });
+    });
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>05 · Light, 8mm Restoration Guide</title>
+  <meta name="description" content="Lifting the milky 'veil' off old-film shadows by measuring each shot's real black floor from a centre crop, interactive histogram demo.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div><div class="step-of">Step 05 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">05</span> · Light</div>
+      <h1>Lift the veil</h1>
+      <p class="lead">Old-film blacks never reach true black, a hazy gray veil sits over
+        the shadows and makes everything look washed out. We measure it and lift it,
+        intelligently, per shot.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>milky blacks, flat tone</b></span>
+        <span class="chip tool"><span class="dot"></span>Technique: <b>measured black-point lift</b></span>
+        <span class="chip file"><span class="dot"></span><b>light.py</b></span>
+      </div>
+    </header>
+
+    <p>The important part is the <em>measurement</em>. We build a brightness histogram and
+      read the value at the <strong>0.5th percentile</strong>, "how dark are the darkest
+      0.5% of pixels, really?" That value <em>is</em> this shot's black floor. Then we
+      map <code>[floor → white]</code> onto <code>[0 → white]</code>, anchoring the blacks
+      at zero. A hazy shot gets a big lift; a genuinely dark shot reads near zero and
+      barely moves, so we never crush it.</p>
+
+    <!-- VIZ --------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="280"></canvas>
+      <div class="controls">
+        <button class="btn" id="mFull">Measure full frame</button>
+        <button class="btn on" id="mCrop">Measure centre crop</button>
+        <div class="control" style="min-width:220px;">
+          <label>Black strength <b id="sv">0.55</b></label>
+          <input type="range" id="st" min="0" max="1" step="0.05" value="0.55">
+        </div>
+      </div>
+      <div class="cap">The histogram floats off zero, that gap is the veil. The marker is the measured
+        floor; the lift slides it to black. Switch to "full frame" and the black scan-border spike drags the
+        floor to 0, so nothing lifts, which is why we measure a centre crop.</div>
+    </div>
+
+    <div class="note trap"><b>Two guardrails, both found tuning this film:</b> old scans
+      have pure-black borders, include them and the floor reads 0 and nothing ever
+      lifts, so we crop the outer 15% before measuring. And we apply only a
+      <b>fraction</b> of the measured floor (<code>black_strength 0.55</code>) capped at
+      <code>black_max 0.15</code>: the full auto-lift looked harsh; 55% of it was the
+      sweet spot.</div>
+
+    <p>The lift uses <code>colorlevels</code> applied identically to all channels, so
+      <strong>colour balance is preserved</strong>, this stage only touches tone. It
+      runs <em>after</em> denoise (so lifting shadows doesn't amplify grain) and
+      <em>before</em> colour (so white balance lands on corrected tone).</p>
+
+    <div class="dials"><b>Family recipe dials:</b> <code>auto: true</code>,
+      <code>black_pct: 0.5</code>, <code>black_strength: 0.55</code>,
+      <code>black_max: 0.15</code>, <code>contrast: 0.08</code>.</div>
+
+    <div class="pager">
+      <a class="prev" href="04-denoise.html"><div class="k">◂ Previous</div><div class="v">04 · Denoise</div></a>
+      <a class="next" href="06-sharpen.html"><div class="k">Next ▸</div><div class="v">06 · Sharpen</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+
+(function(){
+  const cv=document.getElementById('c1');
+  const bF=document.getElementById('mFull'), bC=document.getElementById('mCrop');
+  const st=document.getElementById('st'), sv=document.getElementById('sv');
+  let crop=true; const VEIL=44, NB=64;
+  bF.onclick=()=>{crop=false; bF.classList.add('on'); bC.classList.remove('on');};
+  bC.onclick=()=>{crop=true; bC.classList.add('on'); bF.classList.remove('on');};
+  st.oninput=()=>{sv.textContent=(+st.value).toFixed(2);};
+
+  function hist(){                      // 64-bin content histogram, veil-shifted
+    const h=new Array(NB).fill(0);
+    for(let b=0;b<NB;b++){ const v=b*255/(NB-1);
+      if(v>=VEIL){ const x=(v-VEIL)/(255-VEIL);        // broad hump over the real range
+        h[b]= Math.exp(-((x-0.45)**2)/0.06)*100 + Math.exp(-((x-0.12)**2)/0.02)*40; } }
+    if(!crop) h[0]+=520;                 // black scan-border spike (full-frame only)
+    return h;
+  }
+  function floorVal(h){ const tot=h.reduce((a,b)=>a+b,0); let c=0;
+    for(let b=0;b<NB;b++){ c+=h[b]; if(c>=tot*0.005) return b*255/(NB-1); } return 0; }
+
+  function draw(){
+    const {g,W,H}=fitCanvas(cv);
+    g.clearRect(0,0,W,H);
+    const h=hist(), fv=floorVal(h), strength=+st.value;
+    const lift=Math.min(fv*strength, 0.15*255);
+    const gx=16, gw=W-32, gy=14, gh=150, maxh=Math.max(...h);
+    // axis
+    g.strokeStyle='#1c2130'; g.beginPath(); g.moveTo(gx,gy+gh); g.lineTo(gx+gw,gy+gh); g.stroke();
+    // before bars (dim) and after bars (bright, shifted so floor→0)
+    for(let b=0;b<NB;b++){ const v=b*255/(NB-1); const bx=gx+gw*b/(NB-1), bw=gw/NB-1;
+      const y0=gy+gh-(h[b]/maxh)*gh;
+      g.fillStyle='#39415a'; g.fillRect(bx,y0,bw,gy+gh-y0);                       // before
+      if(v>=lift){ const nv=(v-lift)*255/(255-lift); const nx=gx+gw*nv/255;       // after (remapped)
+        g.fillStyle='#e0b341'; g.fillRect(nx,y0,bw,gy+gh-y0); } }
+    // floor marker
+    const mx=gx+gw*fv/255; g.strokeStyle='#e0685f'; g.setLineDash([4,3]); g.beginPath();
+    g.moveTo(mx,gy); g.lineTo(mx,gy+gh); g.stroke(); g.setLineDash([]);
+    g.fillStyle='#e0685f'; g.font='11px system-ui'; g.textAlign='left';
+    g.fillText('measured floor '+(fv|0), mx+4, gy+12);
+    g.fillStyle='#9aa2b1'; g.textAlign='center';
+    g.fillText('◼ blacks', gx+30, gy+gh+16); g.fillText('whites ◻', gx+gw-30, gy+gh+16);
+    g.fillStyle='#39415a'; g.fillRect(gx+gw/2-70,gy+gh+24,12,10); g.fillStyle='#9aa2b1'; g.textAlign='left';
+    g.fillText('as scanned', gx+gw/2-54, gy+gh+33);
+    g.fillStyle='#e0b341'; g.fillRect(gx+gw/2+40,gy+gh+24,12,10); g.fillStyle='#9aa2b1';
+    g.fillText('lifted', gx+gw/2+56, gy+gh+33);
+    // preview tonal ramps (before milky / after deep black)
+    const py=gy+gh+48, ph=H-py-6;
+    for(let i=0;i<2;i++){ const rx=gx+i*(gw/2+6), rw=gw/2-6;
+      const grd=g.createLinearGradient(rx,0,rx+rw,0);
+      const start=i?0:VEIL/255;               // before starts milky, after at black
+      grd.addColorStop(0,`rgb(${start*255|0},${start*255|0},${start*255|0})`);
+      grd.addColorStop(1,'#fff'); g.fillStyle=grd; g.fillRect(rx,py,rw,ph);
+      g.fillStyle='#9aa2b1'; g.font='11px system-ui'; g.textAlign='center';
+      g.fillText(i?'lifted, true black':'as scanned, milky', rx+rw/2, py+ph+14); }
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>

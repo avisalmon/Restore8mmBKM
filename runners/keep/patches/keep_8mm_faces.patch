@@ -1,0 +1,33 @@
+diff --git a/facelib/utils/face_restoration_helper.py b/facelib/utils/face_restoration_helper.py
+index 9c61fe9..1bc8e80 100644
+--- a/facelib/utils/face_restoration_helper.py
++++ b/facelib/utils/face_restoration_helper.py
+@@ -229,7 +229,10 @@ class FaceRestoreHelper(object):
+                 self.input_img, (w, h), interpolation=interp)
+ 
+         with torch.no_grad():
+-            bboxes = self.face_detector.detect_faces(input_img)
++            # PATCH: tunable detection confidence (default 0.8 too high for soft
++            # 8mm faces). Controlled by run_keep.py via KEEP_CONF_THRESHOLD.
++            _conf = float(os.environ.get('KEEP_CONF_THRESHOLD', '0.8'))
++            bboxes = self.face_detector.detect_faces(input_img, conf_threshold=_conf)
+ 
+         if bboxes is None or bboxes.shape[0] == 0:
+             return 0
+diff --git a/inference_keep.py b/inference_keep.py
+index f9285f8..411e7bb 100644
+--- a/inference_keep.py
++++ b/inference_keep.py
+@@ -248,8 +248,11 @@ if __name__ == '__main__':
+             face_helper.read_image(img)
+ 
+             # get face landmarks for each face
++            # PATCH: tunable min eye distance (default 5 rejects small/distant
++            # 8mm faces). Controlled by run_keep.py via KEEP_EYE_DIST.
++            _eye = float(os.environ.get('KEEP_EYE_DIST', '5'))
+             num_det_faces = face_helper.get_face_landmarks_5(
+-                only_center_face=args.only_center_face, resize=640, eye_dist_threshold=5,
++                only_center_face=args.only_center_face, resize=640, eye_dist_threshold=_eye,
+                 only_keep_largest=True)
+ 
+             if num_det_faces == 1:

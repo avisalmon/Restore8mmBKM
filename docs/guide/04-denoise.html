@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>04 · Denoise, 8mm Restoration Guide</title>
+  <meta name="description" content="MDegrain3 removes 8mm grain by averaging each block along its true motion path, so random grain cancels while real detail survives, interactive naive-vs-motion-compensated demo.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div><div class="step-of">Step 04 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">04</span> · Denoise</div>
+      <h1>Remove the grain</h1>
+      <p class="lead">Film grain is real silver crystals; blown up to HD it crawls like
+        noise. This is the heaviest lifter in the chain, and the reason 8mm can look so
+        clean afterward.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>crawling grain</b></span>
+        <span class="chip tool"><span class="dot"></span>Tool: <b>MDegrain3 (motion-compensated)</b></span>
+        <span class="chip file"><span class="dot"></span><b>run_avs.py</b></span>
+      </div>
+    </header>
+
+    <p>The insight: <strong>grain is random from frame to frame, but the real image is
+      not.</strong> A cheek looks almost identical across three frames; the grain
+      speckling it is different each time. So if you <em>average</em> the same patch of
+      cheek across several frames, the grain cancels and the true cheek remains.</p>
+    <p>The catch: the cheek <em>moves</em>. So before averaging, MDegrain3 does
+      <strong>motion estimation</strong>, it searches for where each little block went
+      in the neighbouring frames (up to ±3 away) and averages each block <em>along its
+      true motion path.</em> Average at a fixed position instead and moving subjects
+      ghost.</p>
+
+    <!-- VIZ --------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="300"></canvas>
+      <div class="controls">
+        <button class="btn" id="mNaive">Naive average (fixed position)</button>
+        <button class="btn on" id="mMC">Motion-compensated</button>
+        <div class="control" style="min-width:220px;">
+          <label>Strength <code>thSAD</code> <b id="tv">aggressive</b></label>
+          <input type="range" id="th" min="0" max="3" step="1" value="2">
+        </div>
+      </div>
+      <div class="cap">Left: one grainy frame as scanned (grain re-randomizes every frame). Right: the
+        denoised output. Motion-compensated follows the moving head and cancels grain cleanly; naive
+        averaging smears it. Push <code>thSAD</code> to <b>max</b> and even the good path starts softening detail.</div>
+    </div>
+
+    <p>The <code>thSAD</code> knob is the aggressiveness dial, how different two blocks
+      can be and still count as "the same thing, just noisier." We run
+      <strong>aggressive (thSAD 1000)</strong> because 8mm grain is coarse, and denoise
+      <strong>chroma as hard as luma</strong>, because a later stage boosts saturation
+      and any leftover colour grain would get amplified into ugly speckle.</p>
+
+    <div class="dials"><b>Family recipe dials:</b> <code>strength: "aggressive"</code>
+      (thSAD 1000, with matched chroma denoise).</div>
+
+    <div class="pager">
+      <a class="prev" href="03-scratch.html"><div class="k">◂ Previous</div><div class="v">03 · Scratch</div></a>
+      <a class="next" href="05-light.html"><div class="k">Next ▸</div><div class="v">05 · Light</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+
+(function(){
+  const cv=document.getElementById('c1');
+  const bN=document.getElementById('mNaive'), bM=document.getElementById('mMC');
+  const th=document.getElementById('th'), tv=document.getElementById('tv');
+  const names=['light','medium','aggressive','max'];
+  let mc=true, t=0;
+  bN.onclick=()=>{mc=false; bN.classList.add('on'); bM.classList.remove('on');};
+  bM.onclick=()=>{mc=true; bM.classList.add('on'); bN.classList.remove('on');};
+  th.oninput=()=>{tv.textContent=names[+th.value];};
+
+  function head(g,cx,cy,r,soft){                 // soft 0..1 blurs internal detail
+    g.fillStyle='#2a221a'; g.beginPath(); g.arc(cx,cy-r*0.15,r,0,7); g.fill();
+    g.fillStyle='#d9b48c'; g.beginPath(); g.arc(cx,cy-r*0.25,r*0.66,0,7); g.fill();
+    if(soft<0.85){ g.fillStyle='#26201c'; const es=r*0.09*(1-soft*0.6);   // eyes fade as it softens
+      g.beginPath(); g.arc(cx-r*0.24,cy-r*0.28,es,0,7); g.arc(cx+r*0.24,cy-r*0.28,es,0,7); g.fill();
+      g.strokeStyle='#9a6b4e'; g.globalAlpha=1-soft*0.7; g.lineWidth=2;
+      g.beginPath(); g.arc(cx,cy-r*0.05,r*0.28,0.2,Math.PI-0.2); g.stroke(); g.globalAlpha=1; }
+  }
+  function grain(g,x,y,w,h,amt){ for(let i=0;i<amt;i++){ const gx=x+Math.random()*w, gy=y+Math.random()*h;
+    const v=Math.random()<.5?255:0; g.fillStyle=`rgba(${v},${v},${v},.5)`; g.fillRect(gx,gy,2,2); } }
+
+  function draw(){
+    const {g,W,H}=fitCanvas(cv); t+=1;
+    g.clearRect(0,0,W,H);
+    const fw=(W-30)/2, fh=H-46, yy=6;
+    const px=0.30+0.16*Math.sin(t*0.02);                 // head horizontal position (fraction)
+    // RAW frame (left)
+    let x=10;
+    g.save(); g.beginPath(); g.rect(x,yy,fw,fh); g.clip();
+    g.fillStyle='#1a1510'; g.fillRect(x,yy,fw,fh);
+    head(g, x+fw*px, yy+fh*0.55, fh*0.26, 0);
+    grain(g, x,yy,fw,fh, 900);
+    g.restore(); g.strokeStyle='#2b3242'; g.strokeRect(x+.5,yy+.5,fw-1,fh-1);
+    g.fillStyle='#9aa2b1'; g.font='12px system-ui'; g.textAlign='center';
+    g.fillText('as scanned (grainy)', x+fw/2, yy+fh+18);
+    // OUTPUT frame (right)
+    x=20+fw;
+    g.save(); g.beginPath(); g.rect(x,yy,fw,fh); g.clip();
+    g.fillStyle='#1a1510'; g.fillRect(x,yy,fw,fh);
+    const soft = mc ? (+th.value)/3*0.5 : 0.2;
+    if(mc){
+      head(g, x+fw*px, yy+fh*0.55, fh*0.26, soft);        // crisp, grain cancelled
+      // motion vectors
+      g.strokeStyle='#57c7c7'; g.fillStyle='#57c7c7'; g.lineWidth=1.5;
+      for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){ const bx=x+fw*px+i*fh*0.15, by=yy+fh*0.55+j*fh*0.15;
+        g.beginPath(); g.moveTo(bx,by); g.lineTo(bx+9,by); g.stroke();
+        g.beginPath(); g.moveTo(bx+9,by); g.lineTo(bx+5,by-2.5); g.lineTo(bx+5,by+2.5); g.fill(); }
+    } else {
+      g.globalAlpha=.4;                                    // ghost trails from fixed-position averaging
+      for(const d of [-0.05,-0.025,0,0.025,0.05]) head(g, x+fw*(px+d), yy+fh*0.55, fh*0.26, 0.4);
+      g.globalAlpha=1;
+    }
+    g.restore(); g.strokeStyle='#2b3242'; g.strokeRect(x+.5,yy+.5,fw-1,fh-1);
+    g.fillStyle= mc?'#7fd18a':'#e0685f'; g.font='12px system-ui'; g.textAlign='center';
+    g.fillText(mc? ((+th.value===3)?'clean, but detail softening':'clean, detail intact') : 'grain gone, but ghosted', x+fw/2, yy+fh+18);
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>

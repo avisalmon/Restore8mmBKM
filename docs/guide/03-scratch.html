@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>03 · Scratch, 8mm Restoration Guide</title>
+  <meta name="description" content="Removing single-frame dust with a temporal median, protecting moving subjects, and painting out vertical scratches, with an interactive frame-by-frame demo.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div><div class="step-of">Step 03 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">03</span> · Scratch</div>
+      <h1>Remove dust &amp; vertical lines</h1>
+      <p class="lead">Dust specks flash on for a single frame; long scratches run down the
+        film where it dragged against something. Two different problems, two cures.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>dust + scratches</b></span>
+        <span class="chip tool"><span class="dot"></span>Tools: <b>RemoveDirt, DeScratch</b></span>
+        <span class="chip file"><span class="dot"></span><b>run_avs.py</b></span>
+      </div>
+    </header>
+
+    <p>The key insight for dust: a speck exists in <em>one</em> frame only. So take the
+      <strong>temporal median</strong>, for each pixel, the middle value across the
+      previous, current and next frame, and the odd-one-out speck is thrown away
+      automatically. But that alone would erase anything genuinely <em>moving</em>. So
+      <strong>RestoreMotionBlocks</strong> detects the moving blocks and copies the
+      <em>original</em> pixels back into them. Finally <strong>DeScratch</strong> hunts
+      the long vertical lines specifically.</p>
+
+    <!-- VIZ --------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="330"></canvas>
+      <div class="controls">
+        <button class="btn on" id="tMed">1 · Temporal median</button>
+        <button class="btn" id="tMot">2 · + Motion protection</button>
+        <button class="btn" id="tScr">3 · + DeScratch</button>
+      </div>
+      <div class="cap">Top: three consecutive frames, a moving head, a one-frame dust speck (only in the
+        middle), and a scratch that persists in all three. Bottom: the output as you stack the cures.</div>
+    </div>
+
+    <div class="note"><b>Order rule:</b> dust removal must run <b>before</b> denoise.
+      RemoveDirt finds dirt by how much a pixel <em>differs</em> between frames, and
+      denoising erases exactly those differences. Denoise first, and the dust becomes
+      invisible to the dust remover.</div>
+
+    <p>DeScratch is kept deliberately conservative so it targets only thin, long,
+      near-vertical lines and leaves real vertical structures (a doorframe, a pole)
+      alone: <code>maxwidth=5</code> (thin), <code>minlen=100</code> (long),
+      <code>maxangle=3</code> (near-vertical), <code>mindif=6</code> (clear scratches only).</p>
+
+    <div class="dials"><b>Family recipe dials:</b> conservative defaults, no overrides.</div>
+
+    <div class="pager">
+      <a class="prev" href="02-deflicker.html"><div class="k">◂ Previous</div><div class="v">02 · Deflicker</div></a>
+      <a class="next" href="04-denoise.html"><div class="k">Next ▸</div><div class="v">04 · Denoise</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+
+(function(){
+  const cv=document.getElementById('c1');
+  const bMed=document.getElementById('tMed'), bMot=document.getElementById('tMot'), bScr=document.getElementById('tScr');
+  let median=true, motion=false, descr=false, t=0;
+  function sync(){ bMed.classList.toggle('on',median); bMot.classList.toggle('on',motion); bScr.classList.toggle('on',descr); }
+  bMed.onclick=()=>{median=!median; if(!median){motion=false;} sync();};
+  bMot.onclick=()=>{motion=!motion; if(motion) median=true; sync();};
+  bScr.onclick=()=>{descr=!descr; sync();};
+
+  function frame(g,x,y,w,h,headX,dust,label){
+    g.save(); g.beginPath(); g.rect(x,y,w,h); g.clip();
+    const bg=g.createLinearGradient(0,y,0,y+h); bg.addColorStop(0,'#3a3126'); bg.addColorStop(1,'#211a13');
+    g.fillStyle=bg; g.fillRect(x,y,w,h);
+    g.fillStyle='#5a6d4a'; g.fillRect(x+w*0.62,y+h*0.15,w*0.28,h*0.4);       // window
+    g.fillStyle='#2a221a'; g.beginPath(); g.arc(x+w*headX,y+h*0.62,h*0.2,0,7); g.fill(); // head
+    g.fillStyle='#d9b48c'; g.beginPath(); g.arc(x+w*headX,y+h*0.58,h*0.13,0,7); g.fill(); // face
+    if(dust){ g.fillStyle='#fff'; g.beginPath(); g.arc(x+w*0.4,y+h*0.35,3.5,0,7); g.fill(); }
+    g.strokeStyle='#e9edf5'; g.globalAlpha=.7; g.lineWidth=1.6;                // scratch
+    g.beginPath(); g.moveTo(x+w*0.5,y); g.lineTo(x+w*0.5+1.5,y+h); g.stroke(); g.globalAlpha=1;
+    g.restore();
+    g.strokeStyle='#2b3242'; g.strokeRect(x+.5,y+.5,w-1,h-1);
+    g.fillStyle='#9aa2b1'; g.font='11px system-ui'; g.textAlign='center'; g.fillText(label,x+w/2,y+h+15);
+  }
+  function draw(){
+    const {g,W,H}=fitCanvas(cv); t+=1;
+    g.clearRect(0,0,W,H);
+    const fw=(W-40)/3, fh=110, yy=6, base=0.5+0.12*Math.sin(t*0.03);
+    // three inputs: head at prev/cur/next positions; dust only on current
+    frame(g,10,yy,fw,fh, base-0.08, false, 'previous');
+    frame(g,20+fw,yy,fw,fh, base, true, 'current');
+    frame(g,30+fw*2,yy,fw,fh, base+0.08, false, 'next');
+    // OUTPUT (bottom, wide)
+    const ox=10, oy=yy+fh+26, ow=W-20, oh=H-oy-24;
+    g.save(); g.beginPath(); g.rect(ox,oy,ow,oh); g.clip();
+    const bg=g.createLinearGradient(0,oy,0,oy+oh); bg.addColorStop(0,'#3a3126'); bg.addColorStop(1,'#211a13');
+    g.fillStyle=bg; g.fillRect(ox,oy,ow,oh);
+    g.fillStyle='#5a6d4a'; g.fillRect(ox+ow*0.62,oy+oh*0.15,ow*0.24,oh*0.4);
+    // head: ghosted if median-only (erased by median), crisp otherwise
+    if(median && !motion){ g.globalAlpha=.28;
+      for(const dx of [-0.08,0,0.08]){ g.fillStyle='#2a221a'; g.beginPath(); g.arc(ox+ow*(0.5+dx),oy+oh*0.6,oh*0.16,0,7); g.fill(); }
+      g.globalAlpha=1; }
+    else { g.fillStyle='#2a221a'; g.beginPath(); g.arc(ox+ow*0.5,oy+oh*0.6,oh*0.16,0,7); g.fill();
+      g.fillStyle='#d9b48c'; g.beginPath(); g.arc(ox+ow*0.5,oy+oh*0.55,oh*0.1,0,7); g.fill(); }
+    if(!median){ g.fillStyle='#fff'; g.beginPath(); g.arc(ox+ow*0.4,oy+oh*0.3,3.5,0,7); g.fill(); } // dust stays if no median
+    if(!descr){ g.strokeStyle='#e9edf5'; g.globalAlpha=.7; g.lineWidth=1.6;                          // scratch stays until descratch
+      g.beginPath(); g.moveTo(ox+ow*0.5,oy); g.lineTo(ox+ow*0.5+2,oy+oh); g.stroke(); g.globalAlpha=1; }
+    g.restore();
+    g.strokeStyle='#2b3242'; g.strokeRect(ox+.5,oy+.5,ow-1,oh-1);
+    g.fillStyle='#e0b341'; g.font='12px system-ui'; g.textAlign='left';
+    let tags=[]; if(median)tags.push('median'); if(motion)tags.push('motion-protected'); if(descr)tags.push('descratched');
+    g.fillText('output: '+(tags.join(' + ')||'raw current frame'), ox+8, oy+18);
+    if(median&&!motion){ g.fillStyle='#e0685f'; g.font='11px system-ui'; g.textAlign='right';
+      g.fillText(' moving head erased, needs motion protection', ox+ow-8, oy+18); }
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>

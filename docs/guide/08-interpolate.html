@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>08 · Interpolate, 8mm Restoration Guide</title>
+  <meta name="description" content="RIFE invents smooth in-between frames from optical flow, turning choppy 18fps into 36fps, with an interactive side-by-side playback.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div><div class="step-of">Step 08 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">08</span> · Interpolate</div>
+      <h1>Smooth the motion</h1>
+      <p class="lead">Film shot at ~18 fps looks stuttery on modern screens. Rather than
+        show each frame twice, we <em>invent</em> brand-new in-between frames so motion
+        genuinely flows.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>choppy 18 fps</b></span>
+        <span class="chip tool"><span class="dot"></span>Tool: <b>Practical-RIFE (GPU)</b></span>
+        <span class="chip file"><span class="dot"></span><b>run_rife.py</b></span>
+      </div>
+    </header>
+
+    <p>RIFE (Real-time Intermediate Flow Estimation) is a neural network that, given two
+      consecutive frames, predicts the <strong>optical flow</strong>, where every pixel
+      <em>moved</em>, and synthesizes the frame that would sit exactly halfway along that
+      motion. For each original pair it emits: original, synthesized middle, next
+      original, doubling 18 fps to <strong>36 fps</strong>.</p>
+
+    <!-- VIZ --------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="320"></canvas>
+      <div class="controls">
+        <button class="btn" id="m18">Play 18 fps (originals only)</button>
+        <button class="btn on" id="m36">Play 36 fps (+ interpolated)</button>
+      </div>
+      <div class="cap">Top: two real frames A and C; the optical flow (arrows) places the invented frame B
+        halfway. Bottom: the same motion played back, 18 fps jumps in big steps; 36 fps glides because RIFE
+        filled the gaps. The dashed ball marks an <b>invented</b> frame.</div>
+    </div>
+
+    <div class="note"><b>Why we split into shots first:</b> RIFE only ever interpolates
+      <em>within</em> a shot. Ask it to blend the last frame of one scene into the first
+      of the next and it would morph a face into a wall.</div>
+
+    <div class="dials"><b>Family recipe dials:</b> defaults, 2× → 36 fps.</div>
+
+    <div class="pager">
+      <a class="prev" href="07-color.html"><div class="k">◂ Previous</div><div class="v">07 · Color</div></a>
+      <a class="next" href="09-grain.html"><div class="k">Next ▸</div><div class="v">09 · Grain</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+
+(function(){
+  const cv=document.getElementById('c1');
+  const b18=document.getElementById('m18'), b36=document.getElementById('m36');
+  let fps=36;
+  b18.onclick=()=>{fps=18; b18.classList.add('on'); b36.classList.remove('on');};
+  b36.onclick=()=>{fps=36; b36.classList.add('on'); b18.classList.remove('on');};
+
+  function ball(g,x,y,r,dashed,label,color){
+    g.beginPath(); g.arc(x,y,r,0,7);
+    if(dashed){ g.setLineDash([4,3]); g.strokeStyle=color||'#57c7c7'; g.lineWidth=2; g.stroke(); g.setLineDash([]); }
+    else { g.fillStyle=color||'#e0b341'; g.fill(); }
+    if(label){ g.fillStyle='#9aa2b1'; g.font='11px system-ui'; g.textAlign='center'; g.fillText(label,x,y+r+15); }
+  }
+  function draw(ts){
+    const {g,W,H}=fitCanvas(cv); const t=(ts||0)/1000;
+    g.clearRect(0,0,W,H);
+    // --- top: A -> B(synth) -> C with flow arrows ---
+    const fy=18, fh=120, fw=(W-60)/3, cy=fy+fh*0.5;
+    const frames=[['A · frame',0.3,false],['B · synthesized',0.5,true],['C · frame',0.7,false]];
+    frames.forEach((f,i)=>{ const fx=15+i*(fw+15);
+      g.fillStyle='#12151f'; g.strokeStyle=(i===1)?'#57c7c7':'#2b3242';
+      g.fillRect(fx,fy,fw,fh); g.strokeRect(fx+.5,fy+.5,fw-1,fh-1);
+      ball(g, fx+fw*f[1], cy, 13, f[2], f[0], (i===1)?'#57c7c7':'#e0b341'); });
+    // flow arrows across the middle frame
+    const ax0=15+fw*0.3, ax1=15+2*(fw+15)+fw*0.7;
+    g.strokeStyle='#57c7c7'; g.fillStyle='#57c7c7'; g.lineWidth=1.5;
+    for(let k=0;k<3;k++){ const yy=cy-12+k*12, x0=ax0+18, x1=ax1-18;
+      g.globalAlpha=.5; g.beginPath(); g.moveTo(x0,yy); g.lineTo(x1,yy); g.stroke(); g.globalAlpha=1;
+      g.beginPath(); g.moveTo(x1,yy); g.lineTo(x1-6,yy-3); g.lineTo(x1-6,yy+3); g.fill(); }
+
+    // --- bottom: live playback lane ---
+    const ly=fy+fh+44, lh=70, lx=15, lw=W-30, lcy=ly+lh/2;
+    g.fillStyle='#0a0c12'; g.fillRect(lx,ly,lw,lh); g.strokeStyle='#2b3242'; g.strokeRect(lx+.5,ly+.5,lw-1,lh-1);
+    const fi=Math.floor(t*fps), qt=fi/fps, pos=0.5+0.4*Math.sin(qt*1.6);
+    const interp = fps===36 && (fi%2===1);
+    // previous held position (to show the jump size at 18fps)
+    const qtp=(fi-1)/fps, posp=0.5+0.4*Math.sin(qtp*1.6);
+    g.globalAlpha=.25; ball(g, lx+lw*posp, lcy, 14, false, '', '#e0b341'); g.globalAlpha=1;
+    ball(g, lx+lw*pos, lcy, 14, interp, '', interp?'#57c7c7':'#e0b341');
+    // readout
+    g.fillStyle='#9aa2b1'; g.font='12px system-ui'; g.textAlign='left';
+    g.fillText(fps+' fps', lx+8, ly+18);
+    g.fillStyle= interp?'#57c7c7':'#e0b341'; g.textAlign='right';
+    g.fillText(interp?'showing an INVENTED frame':'showing an original frame', lx+lw-8, ly+18);
+    g.fillStyle= fps===18?'#e0685f':'#7fd18a'; g.font='11px system-ui'; g.textAlign='center';
+    g.fillText(fps===18?'faint ghost = how far it jumps each step (choppy)':'small steps, smooth glide', lx+lw/2, ly+lh+15);
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); requestAnimationFrame(draw);} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>

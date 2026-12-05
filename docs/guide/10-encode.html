@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>10 · Encode, 8mm Restoration Guide</title>
+  <meta name="description" content="The final step: stitching 261 shots straight into compressed tiers, and why 10-bit encoding prevents banding in graded gradients. Interactive 8-bit vs 10-bit demo.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div><div class="step-of">Step 10 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">10</span> · Encode</div>
+      <h1>Encode and ship</h1>
+      <p class="lead">After all 261 shots are processed, they're stitched together and
+        encoded into shareable video.</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Produces: <b>viewing + sharing tiers</b></span>
+        <span class="chip tool"><span class="dot"></span>Tools: <b>SVT-AV1 · x264 · 10-bit</b></span>
+        <span class="chip file"><span class="dot"></span><b>encode.py</b></span>
+      </div>
+    </header>
+
+    <p>A lossless reassembly of a 16-minute HD reel would need <em>hundreds of
+      gigabytes</em>, so <code>--clean</code> stitches the per-shot finals
+      <strong>directly</strong> into the compressed outputs (via FFmpeg's concat
+      demuxer), no giant intermediate master ever touches disk.</p>
+
+    <p>Everything encodes at <strong>10-bit</strong>, even though the source is humble
+      8mm. Why? Denoising and grading create smooth gradients (skies, walls,
+      out-of-focus backgrounds), and 8-bit's 256 levels aren't enough to render them
+      without visible <strong>banding</strong> (stair-steps). 10-bit gives 1024 levels.</p>
+
+    <!-- VIZ --------------------------------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="200"></canvas>
+      <div class="controls">
+        <button class="btn" id="b8">8-bit (256 levels)</button>
+        <button class="btn on" id="b10">10-bit (1024 levels)</button>
+      </div>
+      <div class="cap">A gentle gradient like a graded sky. At 8-bit the few available levels across this
+        subtle range show as visible bands; at 10-bit the same range has 4× the steps and stays smooth.</div>
+    </div>
+
+    <h2>Two deliverables</h2>
+    <div class="grid">
+      <div class="card"><h3>Viewing tier</h3><p><strong>AV1</strong> (SVT-AV1), 10-bit, 
+        smallest file, best quality, modern. The one to watch.</p></div>
+      <div class="card"><h3>Sharing tier</h3><p><strong>H.264</strong> (x264), 10-bit,
+        <code>+faststart</code>, universally playable anywhere, ideal for uploading.</p></div>
+    </div>
+
+    <p>That completes the pipeline: each stage in a fixed order, correcting one defect of
+      a 40-year-old home movie and turning a flickering, scratched, faded reel back into
+      a clean, watchable video.</p>
+
+    <div class="dials"><b>Family recipe encode:</b> <code>av1_crf: 22</code>,
+      <code>x264_crf: 18</code>, <code>yuv420p10le</code> (10-bit), baked grain only.</div>
+
+    <div class="pager">
+      <a class="prev" href="09-grain.html"><div class="k">◂ Previous</div><div class="v">09 · Grain</div></a>
+      <a class="next" href="../index.html"><div class="k">Done ▸</div><div class="v">Back to the guide</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+
+(function(){
+  const cv=document.getElementById('c1'), b8=document.getElementById('b8'), b10=document.getElementById('b10');
+  let bits=10;
+  b8.onclick=()=>{bits=8; b8.classList.add('on'); b10.classList.remove('on'); render();};
+  b10.onclick=()=>{bits=10; b10.classList.add('on'); b8.classList.remove('on'); render();};
+  function render(){
+    const {g,W,H}=fitCanvas(cv); g.clearRect(0,0,W,H);
+    const levels = bits===8 ? 256 : 1024;
+    for(let x=0;x<W;x++){
+      // a subtle low-contrast gradient (like a graded sky): value 0.15..0.30
+      const base = 0.15 + 0.15*(x/W);
+      const q = Math.round(base*(levels-1))/(levels-1);        // quantize at the chosen bit depth
+      const disp = (q-0.15)/0.15;                              // stretch the subtle range to reveal steps
+      const v = Math.round(30 + disp*200);
+      g.fillStyle=`rgb(${v},${v-6},${Math.min(255,v+14)})`;
+      g.fillRect(x,0,1,H);
+    }
+    g.fillStyle='#fff'; g.font='13px system-ui'; g.textAlign='left';
+    g.fillText(bits===8?'8-bit, visible banding':'10-bit, smooth', 12, 24);
+  }
+  new IntersectionObserver(e=>{ if(e[0].isIntersecting) render(); },{threshold:.01}).observe(cv);
+  window.addEventListener('resize', render);
+})();
+</script>
+</body>
+</html>

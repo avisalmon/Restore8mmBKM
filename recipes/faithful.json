@@ -1,0 +1,65 @@
+{
+  "name": "faithful",
+  "description": "Preserve film character - 'how it looked when new'.",
+  "pipeline": [
+    {
+      "stage": "stabilize",
+      "params": {
+        "smoothing": 5,
+        "optzoom": 0
+      }
+    },
+    {
+      "stage": "photometric",
+      "params": {
+        "window": 31
+      }
+    },
+    {
+      "stage": "scratch",
+      "params": {}
+    },
+    {
+      "stage": "denoise",
+      "params": {
+        "strength": "light",
+        "postMix": 25
+      }
+    },
+    {
+      "stage": "sharpen",
+      "params": {
+        "strength": 0.8,
+        "unsharp": 1.0
+      }
+    },
+    {
+      "stage": "color",
+      "params": {
+        "clip_percent": 0.5,
+        "white_balance": true,
+        "strength": 0.6,
+        "blue_shadow": 0.1,
+        "lut": null,
+        "lut_blend": 0.0
+      }
+    },
+    {
+      "stage": "interpolate",
+      "params": {}
+    },
+    {
+      "stage": "grain",
+      "params": {
+        "strength": 8
+      }
+    }
+  ],
+  "encode": {
+    "av1_preset": 6,
+    "av1_crf": 22,
+    "av1_film_grain": 8,
+    "x264_crf": 18,
+    "make_preview": false
+  }
+}

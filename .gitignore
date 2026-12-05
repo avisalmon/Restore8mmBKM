@@ -1,0 +1,38 @@
+# Python virtual environment: ALWAYS the folder `env` (never commit it)
+env/
+# Environment-variable file (passwords, keys); never the virtualenv
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# The user's own work stays on their computer, so pulling updates never conflicts with it
+my_reels/*
+!my_reels/README.md
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+Thumbs.db
+.DS_Store
+~$*
+*.log
+# Rebuilt by scripts/setup_runners.py (large, downloaded, pinned by checksum)
+runners/*/env/
+runners/*/repo/
+runners/*/_dl/
+runners/*/weights/
+runners/avisynth/plugins/
+*.pth
+*.pkl
+*.dll
+*.7z
+
+# Video never goes into git (GitHub refuses files over 100 MB); examples live on YouTube
+*.mkv
+*.mov
+*.avi
+*.mp4
+!assets/test_clip.mp4

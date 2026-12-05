@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>07 · Color, 8mm Restoration Guide</title>
+  <meta name="description" content="Undoing 8mm color fade: per-channel cast removal, and why gray-world white balance turns a red shirt's wearer green, with an interactive demo of the near-neutral fix.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <nav class="topbar"><div class="row">
+    <a class="home" href="../index.html">◂ MOV8mm <span>Guide</span></a>
+    <div class="spacer"></div>
+    <div class="step-of">Step 07 / 10</div>
+  </div></nav>
+
+  <div class="wrap narrow">
+    <header class="hero">
+      <div class="eyebrow"><span class="stepnum">07</span> · Color</div>
+      <h1>Undo the fade, grade the look</h1>
+      <p class="lead">A muddy orange memory becomes a film with real color, measured
+        once per shot, applied identically to every frame (per-frame color would flicker).</p>
+      <div class="meta">
+        <span class="chip fix"><span class="dot"></span>Fixes: <b>casts, fading, flat grade</b></span>
+        <span class="chip tool"><span class="dot"></span>Technique: <b>histogram stretch + white balance + LUT</b></span>
+        <span class="chip file"><span class="dot"></span><b>color.py</b></span>
+      </div>
+    </header>
+
+    <h2>Layer 1: cast removal, one channel at a time</h2>
+    <p>Age fades the three color channels by <em>different</em> amounts, so the whole
+      image drifts toward one muddy tint. The fix: build a separate histogram for Red,
+      Green and Blue, find where each channel's real range sits, and <strong>stretch
+      each independently to fill 0-255</strong>. A uniform cast gets pulled apart and
+      neutralized, and the folded math becomes three 256-entry lookup tables, so the
+      heavy pass is pure array indexing, zero per-pixel math.</p>
+
+    <!-- VIZ 1 : per-channel stretch ------------------------------------- -->
+    <div class="viz">
+      <canvas id="c1" height="230"></canvas>
+      <div class="controls">
+        <button class="btn" id="s1">Faded (as scanned)</button>
+        <button class="btn on" id="s2">Stretched (cast removed)</button>
+        <div class="control" style="min-width:220px;">
+          <label>Clip percentile <b id="cpv">0.5</b>%</label>
+          <input type="range" id="cp" min="0" max="4" step="0.5" value="0.5">
+        </div>
+      </div>
+      <div class="cap">Each channel occupies only part of the range when faded (that's the cast).
+        Stretching each to full 0-255 neutralizes it. The gray card at right shows the effect.</div>
+    </div>
+
+    <h2>Layer 2: white balance, and where it fails</h2>
+    <p><strong>Gray-world</strong> white balance assumes that, averaged over a scene,
+      the world is neutral gray, so it scales the channels until their averages match.
+      Usually fine. It fails <em>badly</em> when one strong color fills the frame. In
+      Sample reel B: a boy in a <strong>bright red shirt</strong>.</p>
+    <p>Gray-world sees all that red, decides the average is "too warm," and shoves the
+      <em>entire image</em> toward the opposite color, green, until the average goes
+      neutral. The shirt calms down… and the boy's <strong>skin turns a sickly teal.</strong></p>
+
+    <!-- VIZ 2 : gray-world vs near-neutral (the star) ------------------- -->
+    <div class="viz">
+      <canvas id="c2" height="300"></canvas>
+      <div class="controls">
+        <button class="btn on" id="mOrig">Original</button>
+        <button class="btn" id="mGray">Gray-world WB</button>
+        <button class="btn" id="mNeut">Near-neutral WB</button>
+        <div class="control" style="flex:0 0 100%;">
+          <label>Skin tone <b id="skin"></b></label>
+        </div>
+      </div>
+      <div class="cap">Watch the <b>skin</b> and the <b>white collar</b> as you switch modes.
+        Gray-world greens the skin to average out the red shirt; near-neutral reads only the
+        genuinely neutral pixels (the collar) and leaves the shirt, and the skin, alone.</div>
+    </div>
+
+    <p>The fix is a smarter <em>measurement</em>: estimate the balance from the
+      <strong>near-neutral pixels only</strong>, the genuinely low-saturation parts
+      (skin highlights, teeth, a white collar), which is where a real cast actually
+      shows, and leave saturated content alone. On the red shot, the numbers matched
+      the eyes: gray-world crushed the red-over-blue balance from <b>+43 to +15</b>
+      (neutralizing a genuinely red scene); near-neutral held it at <b>+43</b>, faithful
+      to the film.</p>
+    <pre><code>if neutral_wb:                       # opt-in
+    mask  = saturation(pixels) &lt; 0.15   # only near-grays vote
+    gains = graymean / channel_mean(pixels[mask])
+else:
+    gains = graymean / channel_mean(all_pixels)   # classic gray-world</code></pre>
+
+    <h2>Layers 3 and 4: blue-shadow fix, film LUT, and vibrance</h2>
+    <p>Old film grows a <strong>blue cast in the shadows</strong> specifically, so we
+      pull blue down but <em>only</em> in the dark areas (the effect ramps from full at
+      black to zero by mid-gray). Finally the grade: blend a warm film
+      <strong>look-up table</strong> and a modest saturation boost.</p>
+    <div class="note"><b>Fixing one stage let us relax another.</b> Once near-neutral
+      balance <em>preserved</em> each shot's real warmth, the warm LUT, which had been
+      quietly compensating for gray-world's cooling, was suddenly too much. So we dialed
+      it from <code>0.4</code> down to <code>0.22</code>. The grade got more honest.</div>
+
+    <div class="dials"><b>Family recipe dials:</b> <code>clip_percent: 0.5</code>,
+      <code>white_balance: true</code>, <code>neutral_wb: true</code>,
+      <code>blue_shadow: 0.15</code>, <code>lut: film_warm</code>,
+      <code>lut_blend: 0.22</code>, <code>saturation: 1.2</code>.
+      <span class="dim">(No contrast here, the <em>Light</em> stage owns tone, so the two never fight.)</span></div>
+
+    <div class="pager">
+      <a class="prev" href="06-sharpen.html"><div class="k">◂ Previous</div><div class="v">06 · Sharpen</div></a>
+      <a class="next" href="08-interpolate.html"><div class="k">Next ▸</div><div class="v">08 · Interpolate</div></a>
+    </div>
+  </div>
+
+<script>
+function fitCanvas(cv){ const dpr=Math.min(2,window.devicePixelRatio||1); const w=cv.clientWidth;
+  cv.width=w*dpr; cv.height=(+cv.getAttribute('height'))*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,W:w,H:+cv.getAttribute('height')}; }
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), lerp=(a,b,t)=>a+(b-a)*t;
+
+// ---- VIZ 1 : per-channel range stretch ------------------------------------
+(function(){
+  const cv=document.getElementById('c1'), s1=document.getElementById('s1'), s2=document.getElementById('s2');
+  const cp=document.getElementById('cp'), cpv=document.getElementById('cpv');
+  let stretched=true, k=1;                       // k animates 0..1 (faded..stretched)
+  // faded channel occupancy [lo,hi] out of 255 (the cast: unequal, compressed)
+  const ch=[{c:'#e0685f',lo:60,hi:196,n:'R'},{c:'#7fd18a',lo:48,hi:168,n:'G'},{c:'#6fa8e0',lo:38,hi:150,n:'B'}];
+  s1.onclick=()=>{stretched=false; s1.classList.add('on'); s2.classList.remove('on');};
+  s2.onclick=()=>{stretched=true; s2.classList.add('on'); s1.classList.remove('on');};
+  cp.oninput=()=>{cpv.textContent=(+cp.value).toFixed(1);};
+  function chVal(base){ // a true-neutral 'base' seen through the fade, then recovered by the stretch
+    return ch.map(c=>{ const faded = c.lo + base/255*(c.hi-c.lo);
+      return clamp(lerp(faded, base, k),0,255)|0; }); }
+  function draw(){
+    const {g,W,H}=fitCanvas(cv); k=lerp(k, stretched?1:0, 0.15);
+    g.clearRect(0,0,W,H);
+    const padL=34, barW=W-220, x0=padL, rowH=54, top=26;
+    g.font='12px system-ui'; g.textAlign='left';
+    ch.forEach((c,i)=>{
+      const y=top+i*rowH;
+      // full track
+      g.fillStyle='#12151f'; g.fillRect(x0,y,barW,26);
+      // occupied range, animated toward full
+      const lo=lerp(c.lo,0,k), hi=lerp(c.hi,255,k);
+      const xa=x0+barW*lo/255, xb=x0+barW*hi/255;
+      g.fillStyle=c.c; g.globalAlpha=.85; g.fillRect(xa,y,xb-xa,26); g.globalAlpha=1;
+      g.fillStyle='#eceef3'; g.fillText(c.n, 12, y+18);
+      g.fillStyle='#6a7180'; g.font='10px system-ui';
+      g.fillText('0', x0, y+40); g.textAlign='right'; g.fillText('255', x0+barW, y+40); g.textAlign='left';
+      g.font='12px system-ui';
+    });
+    // neutral gray-card preview (right)
+    const [r,gg,b]=chVal(150);
+    g.fillStyle=`rgb(${r},${gg},${b})`;
+    const sx=W-150, sy=top, sw=120, sh=rowH*3-24;
+    (g.roundRect? (g.beginPath(),g.roundRect(sx,sy,sw,sh,10),g.fill()) : g.fillRect(sx,sy,sw,sh));
+    g.fillStyle='#9aa2b1'; g.font='11px system-ui'; g.textAlign='center';
+    g.fillText('gray card', sx+sw/2, sy+sh+16);
+    g.textAlign='left';
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+
+// ---- VIZ 2 : gray-world vs near-neutral (red shirt) -----------------------
+(function(){
+  const cv=document.getElementById('c2'), skinEl=document.getElementById('skin');
+  const bO=document.getElementById('mOrig'), bG=document.getElementById('mGray'), bN=document.getElementById('mNeut');
+  let mode='orig';
+  const set=(m,btn)=>{ mode=m; [bO,bG,bN].forEach(b=>b.classList.remove('on')); btn.classList.add('on'); };
+  bO.onclick=()=>set('orig',bO); bG.onclick=()=>set('gray',bG); bN.onclick=()=>set('neut',bN);
+
+  // faded "true" colors (a mild warm cast already applied)
+  const R={shirt:[205,52,42], skin:[208,142,106], collar:[200,188,167], hair:[62,44,36], bg:[26,24,30]};
+  const area={shirt:.42, skin:.24, collar:.05, hair:.14, bg:.15};
+  function gains(kind){
+    if(kind==='orig') return [1,1,1];
+    let keys = kind==='neut' ? ['collar'] : ['shirt','skin','collar','hair','bg'];
+    let w = kind==='neut' ? {collar:1} : area;
+    let s=[0,0,0], tot=0;
+    keys.forEach(k=>{ for(let c=0;c<3;c++) s[c]+=R[k][c]*w[k]; tot+=w[k]; });
+    const m=s.map(v=>v/tot), gray=(m[0]+m[1]+m[2])/3;
+    return m.map(v=> clamp(gray/v,0.4,2.2));
+  }
+  // animate gains for a smooth crossfade
+  let cur=[1,1,1];
+  function apply(col,g){ return col.map((v,c)=>clamp(v*g[c],0,255)|0); }
+  function draw(){
+    const {g,W,H}=fitCanvas(cv);
+    const tgt=gains(mode); cur=cur.map((v,i)=>lerp(v,tgt[i],0.12));
+    g.clearRect(0,0,W,H);
+    const sw=Math.min(W-150,H+40), ox=20, oy=10;
+    // background
+    let c=apply(R.bg,cur); g.fillStyle=`rgb(${c})`; g.fillRect(ox,oy,sw,H-20);
+    // shirt (torso trapezoid)
+    c=apply(R.shirt,cur); g.fillStyle=`rgb(${c})`;
+    g.beginPath(); g.moveTo(ox+sw*.18,H-10); g.lineTo(ox+sw*.30,oy+sw*.5);
+    g.lineTo(ox+sw*.70,oy+sw*.5); g.lineTo(ox+sw*.82,H-10); g.closePath(); g.fill();
+    // collar (neutral patch)
+    c=apply(R.collar,cur); g.fillStyle=`rgb(${c})`;
+    g.beginPath(); g.moveTo(ox+sw*.40,oy+sw*.5); g.lineTo(ox+sw*.5,oy+sw*.58);
+    g.lineTo(ox+sw*.60,oy+sw*.5); g.closePath(); g.fill();
+    // hair
+    c=apply(R.hair,cur); g.fillStyle=`rgb(${c})`;
+    g.beginPath(); g.arc(ox+sw*.5,oy+sw*.26,sw*.20,Math.PI,0); g.fill();
+    // face
+    const skin=apply(R.skin,cur); g.fillStyle=`rgb(${skin})`;
+    g.beginPath(); g.ellipse(ox+sw*.5,oy+sw*.30,sw*.15,sw*.19,0,0,7); g.fill();
+    // eyes
+    g.fillStyle='#26201c'; g.beginPath(); g.arc(ox+sw*.44,oy+sw*.28,sw*.018,0,7);
+    g.arc(ox+sw*.56,oy+sw*.28,sw*.018,0,7); g.fill();
+
+    // readout panel
+    const px=ox+sw+22;
+    g.fillStyle='#9aa2b1'; g.font='12px system-ui'; g.textAlign='left';
+    g.fillText('WB gains', px, oy+16);
+    g.font='12px '+getComputedStyle(document.body).getPropertyValue('--mono');
+    ['R','G','B'].forEach((L,i)=>{ g.fillStyle=['#e0685f','#7fd18a','#6fa8e0'][i];
+      g.fillText(L+' ×'+cur[i].toFixed(2), px, oy+40+i*20); });
+    // skin swatch
+    g.fillStyle=`rgb(${skin})`; g.fillRect(px, oy+112, 90, 40);
+    g.fillStyle='#6a7180'; g.font='11px system-ui'; g.fillText('skin', px, oy+168);
+    const teal = skin[1]>skin[0] && skin[2]>=skin[0]-6;   // green/blue over red = wrong
+    skinEl.textContent = `rgb(${skin.join(', ')})  ${teal?'← teal! wrong':'natural'}`;
+    skinEl.style.color = teal ? '#e0685f' : '#7fd18a';
+    requestAnimationFrame(draw);
+  }
+  new IntersectionObserver((e,o)=>{ if(e[0].isIntersecting){o.disconnect(); draw();} },{threshold:.01}).observe(cv);
+})();
+</script>
+</body>
+</html>
