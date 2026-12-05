@@ -3,6 +3,26 @@
 The short version of every lesson added to this guide, newest first. Each line points to where the full rule lives.
 They come from real sessions; most of them came from something going wrong.
 
+## 2026-12-05 (evening)
+
+- **Measure the problem before building the fix, on the reel itself.** A dust census of every scan on this PC
+  (specks that live on one frame only, counted where nothing moves) showed the family reel is clean and the older
+  scans are grainy, not dusty: a naive count had flagged patterned dresses in motion as "dust". The dust A/B
+  therefore runs on synthetic specks with a known mask. [backlog.md](backlog.md), SpotLess item
+- **One white balance for the reel, each shot pulled toward it.** Per-shot gray-world balance made the colour drift
+  from shot to shot (a 17-unit range in red-green across 110 shots); the colour stage now takes
+  `"reference": "reel"`, measured once on the master and cached. [tune-a-recipe](../.claude/skills/tune-a-recipe/SKILL.md)
+- **Every face, each in its own window.** The face stage has a `tracks` mode: faces are tracked, cut as steady 512 px
+  windows, restored one track at a time with a short window, and pasted back only where the restorer changed pixels,
+  at 75 percent. Memory is one window, not the shot; the runner logs a time per phase. Off by default until the A/B.
+  [runners/keep/tracks.py](../runners/keep/tracks.py)
+- **A judge that compares, never scores.** `tools/judge.py`: picture numbers (flicker, sharpness, halo, grain,
+  shimmer) in seconds, then contact sheets with magnified crops and an 8-frame strip, and six forced-choice
+  questions to a vision model with a reason each; calibrated against a person before it is trusted.
+  [tune-a-recipe](../.claude/skills/tune-a-recipe/SKILL.md)
+- **FFmpeg's `select` expression has a length limit.** Picking frames by a list of `eq(n,i)` terms stops returning
+  frames past about 40 terms, silently; sample with `not(mod(n,step))` instead. [tools/judge.py](../tools/judge.py)
+
 ## 2026-12-05
 
 - **Runners are read from disk per shot: never edit them under a running reel; recipes spell every mode out.**
