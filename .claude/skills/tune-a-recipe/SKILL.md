@@ -39,6 +39,23 @@ pipeline looks in `my_reels\recipes\` first, so `--recipe family_warm` just work
 | "motion looks fake / soap opera" | remove the `interpolate` stage | keeps the film's own cadence |
 | "I miss the film grain" | `grain.strength` | 7 -> 12 |
 | "faces are blurry" | add `faces` (KEEP), as in `max` | slow; check for waxy faces |
+| "only one face got fixed", "the others are still soft" | `faces.mode` | `whole` -> `tracks` (every face on screen, each in its own window) |
+| "the fixed faces look waxy" | `faces.blend` (tracks mode) | 0.75 -> 0.6 (more of the real face); or `faces.min_face_frac` 0.08 -> 0.12 to leave small faces alone |
+| "dust specks remain", "dirt flashes" | `scratch.method` | `removedirt` -> `spotless` (motion-compensated); check moving areas for smearing |
+
+## When the eye is tired: ask the judge
+
+Two renders of the same cut can be compared by numbers and by a vision model, pairwise, before the user looks:
+
+```powershell
+.\env\Scripts\python.exe tools\judge.py metrics A.mp4 B.mp4          # flicker, sharpness, halo, grain, shimmer, in seconds
+.\env\Scripts\python.exe tools\judge.py pair A.mp4 B.mp4 --out my_reels\judge\<name>
+```
+
+`pair` writes contact sheets (same frame, 2x face and edge crops, an 8-frame strip) and, when an `ANTHROPIC_API_KEY`
+is set, asks a vision model one forced-choice question per artifact (wax, halos, shimmer, flicker, film texture,
+overall) with a one-line reason each; a pair costs a few cents. Without a key it stops at the sheets and says so.
+The judge ranks and explains; **the user decides**. Read its reasons out loud, then show the before/after.
 
 Each stage is explained, with pictures of what it fixes, in [docs/guide/](../../../docs/guide/) (10 chapters) and the
 long story of how the Family recipe was found is [docs/background/story.md](../../../docs/background/story.md).

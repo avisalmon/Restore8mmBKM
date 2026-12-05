@@ -27,16 +27,26 @@ Tier 1 (visible, cheap, high confidence):
 - [ ] Border fill for the rare lurch frames (ProPainterX), only if the 5 percent slivers bother anyone.
 - [x] Film grain (done 2026-12-05 as `grain` model="film"); recipes keep model="noise" until the TV A/B picks.
 - [x] Per-shot gates (done 2026-12-05, `orchestrator/analyze.py`, YuNet; Max recipe gated).
-- [ ] Faces per track: crop per face, short KEEP window, feathered paste-back, 70 to 80% blend; profile the 6 h per minute.
+- [ ] Faces per track: built 2026-12-05 as `faces` mode="tracks" (`runners/keep/tracks.py`: YuNet tracks, a steady
+      512 px window per face, KEEP per track with a short window, paste-back blended only where KEEP changed pixels,
+      `blend` 0.75). On the sample's table shot the tracker found 16 face tracks and keeps up to 6 at a time. The
+      runner logs a time per phase (decode, detect, each track, paste, encode) so the 6 h per minute gets explained.
+      **Still to do: the GPU A/B against mode="whole" on the sample, then flip the default and `max.json`.**
 - [ ] SpotLess instead of RemoveDirt for dust: built as `scratch` method "spotless" (motion-compensated median, mvtools
-      MCompensate + Clense, no new DLLs). First A/B on a 131-frame hall shot with almost no dust: RemoveDirt changed
-      2 moving px per frame, SpotLess (thsad 5000) changed 1191 moving px and 25 static px per frame. Needs a shot with
-      visible dust and a look at the moving areas (try thsad 1200) before it can be the default.
+      MCompensate + Clense, no new DLLs). A dust census of every scan on this PC (specks that exist on one frame only,
+      counted where nothing moves) found no dusty reel: the family reel has about 2 specks per frame at 480p, the two
+      older scans are grainy, not dusty. So the A/B runs on **synthetic dust** (25 known specks per frame on the hall
+      shot, `my_reels/experiments/dust3`): removed fraction and damage outside the specks, still vs moving areas.
+      Result below when it is in. Until then `removedirt` stays the default.
 
 Tier 2 (one experiment each):
 - [ ] Grade the reel to its best frame (classical transfer, then VideoColorGrading LUT).
 - [ ] BasicVSR++ via vsbasicvsrpp for shimmer-free upscale.
-- [ ] The automatic judge: local metrics plus a pairwise vision-model A/B on crops, calibrated on 20 human pairs.
+- [ ] The automatic judge: first version built 2026-12-05 as `tools/judge.py` (`metrics`: flicker, sharpness, halo,
+      grain, shimmer, consecutive-frame SSIM, saturation; `pair`: contact sheets plus six forced-choice questions to a
+      vision model, sides shuffled, JSON with reasons; `calibrate`: agreement with a person's answers). On the grain
+      A/B the numbers already separate the variants (sharpness 263 -> 312, shimmer 0.117 -> 0.075). **Still to do:**
+      the first model run (needs an `ANTHROPIC_API_KEY`), the 20-pair calibration, then the tuning loop over a grid.
 - [ ] TensorRT for RIFE and Real-ESRGAN inside the runners.
 - [ ] FFmpeg 9.1, SVT-AV1 4.3, NVENC AV1 viewing tier, torch 2.15.
 
