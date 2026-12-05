@@ -15,3 +15,23 @@
 - [ ] **Other GPUs**: only an 8 GB RTX 4060 Laptop is tested. A 12-16 GB card should simply be faster; a 6 GB card
       is refused by the doctor and untested.
 - [ ] **Full reel run from this repo** (not only from the workshop repo it came from), end to end, then watched.
+
+## From the December 2026 technology review
+
+Full reasoning, confidence and the deciding experiment per item: [background/tech_review_2026-12.md](background/tech_review_2026-12.md).
+
+Tier 1 (visible, cheap, high confidence):
+- [ ] Fill the black stabilization borders: neighbour-frame fill (mvtools DePan), then ProPainterX for the remainder.
+- [ ] Film grain instead of flat noise: midtone-weighted, 2 to 4 px, chroma at a third.
+- [ ] Per-shot gates (face count and size, motion, exposure) that decide which GPU stages run.
+- [ ] Faces per track: crop per face, short KEEP window, feathered paste-back, 70 to 80% blend; profile the 6 h per minute.
+- [ ] SpotLess instead of RemoveDirt for dust.
+
+Tier 2 (one experiment each):
+- [ ] Grade the reel to its best frame (classical transfer, then VideoColorGrading LUT).
+- [ ] BasicVSR++ via vsbasicvsrpp for shimmer-free upscale.
+- [ ] The automatic judge: local metrics plus a pairwise vision-model A/B on crops, calibrated on 20 human pairs.
+- [ ] TensorRT for RIFE and Real-ESRGAN inside the runners.
+- [ ] FFmpeg 9.1, SVT-AV1 4.3, NVENC AV1 viewing tier, torch 2.15.
+
+Watch: TIGER, RGFVR, AlbumVSR, DVFace (faces); DART (monochrome reels); deflicker-fusion; FlashVSR tiny.

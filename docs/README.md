@@ -14,6 +14,7 @@
 | [background/story.md](background/story.md) | The long story of how the Family recipe was found, step by step |
 | [background/research.md](background/research.md) | The research behind every choice |
 | [background/pipeline_spec.md](background/pipeline_spec.md) | The pipeline's step list and technology |
+| [background/tech_review_2026-12.md](background/tech_review_2026-12.md) | December 2026 review: what would make it dramatically better, with the five sourced reports |
 
 ## For the AI (and anyone curious)
 
