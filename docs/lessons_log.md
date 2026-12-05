@@ -5,6 +5,10 @@ They come from real sessions; most of them came from something going wrong.
 
 ## 2026-12-05
 
+- **A long run must bound its disk use per unit of work, and the estimate must be measured, not guessed.** The first
+  full reel from this repo would have filled the disk at shot 110; shots are now encoded and freed as they finish.
+  [gotchas.md](gotchas.md) #7
+
 - **A technology review every half year.** Five sourced passes found no model that replaces the pipeline on 8 GB, and
   ten cheaper changes that a viewer would see. [tech_review_2026-12.md](background/tech_review_2026-12.md)
 

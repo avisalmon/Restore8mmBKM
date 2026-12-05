@@ -17,5 +17,9 @@ Skills point at these numbers: add new ones at the end, never renumber. Only tra
    upscale runner. `setup_runners.py upscale` patches the one import line.
 6. **KEEP misses soft 8mm faces** with its default detection. The runner ships a patch
    (`runners/keep/patches/`) that makes detection confidence and minimum eye distance tunable; the setup applies it.
-7. **Disk full halfway through a reel.** The working files are lossless and large. Run long reels with `--clean`,
-   keep about 100 GB free, or move the reels to another drive (`my_reels/location.txt`); the run resumes.
+7. **Disk full halfway through a reel.** Measured 2026-12-05: a 16.5-minute 1080p reel under `--clean` kept one
+   lossless final per shot (1 to 2 GB each, about 300 GB for 260 shots) until the final stitch, on a disk with 118 GB
+   free; it would have died at about shot 110. Since that day `--clean` encodes each shot to its mp4 tiers the moment
+   its chain finishes, deletes the shot's lossless files, and stitches the reel by stream copy, so the disk holds one
+   shot's worth of lossless files plus the lossless master (about 5 GB per 15 minutes). A run started before the fix
+   is folded on its next start. The doctor still warns under 100 GB free until the peak is measured on a full reel.

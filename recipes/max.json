@@ -1,6 +1,6 @@
 {
   "name": "max",
-  "description": "Family plus Real-ESRGAN 2x upscale and KEEP face restoration: everything on, the slowest recipe. Check the result for halos and waxy faces before using it on a full reel.",
+  "description": "Family plus Real-ESRGAN 2x upscale and KEEP face restoration: everything on, the slowest recipe. Check the result for halos and waxy faces before using it on a full reel. Since December 2026 the upscale and face stages run only on shots with 1 to 3 faces taller than 12 percent of the frame (gates), so wide shots are not hallucinated and a reel takes hours, not days.",
   "pipeline": [
     {
       "stage": "stabilize",
@@ -42,6 +42,9 @@
       "params": {
         "outscale": 2,
         "fit": true
+      },
+      "when": {
+        "face_frac_min": 0.12
       }
     },
     {
@@ -53,7 +56,12 @@
     },
     {
       "stage": "faces",
-      "params": {}
+      "params": {},
+      "when": {
+        "faces_min": 1,
+        "faces_max": 3,
+        "face_frac_min": 0.12
+      }
     },
     {
       "stage": "color",

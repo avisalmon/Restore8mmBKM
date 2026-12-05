@@ -36,3 +36,7 @@ runners/avisynth/plugins/
 *.avi
 *.mp4
 !assets/test_clip.mp4
+
+# The one model small enough to ship: YuNet face detector (MIT, 232 KB), used by the per-shot gates
+!models/yunet/
+!models/yunet/*.onnx

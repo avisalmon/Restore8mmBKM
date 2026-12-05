@@ -3,7 +3,7 @@
 ### Bring your 8mm family films back to life
 
 <!-- last-updated:start -->
-**Last updated 5 December 2026** · 4 new lessons · [See what's new](docs/lessons_log.md)
+**Last updated 5 December 2026** · 5 new lessons · [See what's new](docs/lessons_log.md)
 <!-- last-updated:end -->
 
 **Start page: https://avisalmon.github.io/Restore8mmBKM/**

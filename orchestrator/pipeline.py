@@ -33,7 +33,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import cut, doctor, ffio, shots
+from . import analyze, cut, doctor, ffio, shots
 from . import state
 # denoise (B5) now runs via the AviSynth runner; stages/denoise.py (hqdn3d) is
 # kept as a classical fallback but no longer wired in-proc.
@@ -139,6 +139,10 @@ def validate_recipe(data: dict, fname: str) -> None:
                 f"Known stages: {', '.join(STAGE_REGISTRY)}")
         if not isinstance(entry.get("params", {}), dict):
             raise SystemExit(f"recipe {fname}: pipeline[{i}] 'params' must be an object")
+        if "when" in entry:
+            if not isinstance(entry["when"], dict):
+                raise SystemExit(f"recipe {fname}: pipeline[{i}] 'when' must be an object of gates")
+            analyze.validate_gate(entry["when"], f"recipe {fname}: pipeline[{i}] ({st})")
         names.append(st)
     # soft ordering sanity — warn, don't block (the recipe author may know better)
     idx = {n: i for i, n in enumerate(names)}
@@ -275,15 +279,18 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
     # The ordered stage list IS the flow (recipe-defined). Absence = skipped.
     active = [(e["stage"], e.get("params", {})) for e in recipe["pipeline"]]
     active_names = [n for n, _ in active]
-    log(f"recipe '{recipe_name}': {' -> '.join(active_names)}")
+    gates = {e["stage"]: e["when"] for e in recipe["pipeline"] if e.get("when")}
+    log(f"recipe '{recipe_name}': {' -> '.join(active_names)}"
+        + (f"  (gated: {', '.join(gates)})" if gates else ""))
 
     # A signature of the WHOLE per-shot recipe (ordered stages + params + impl
-    # versions). The --clean resume short-circuit reuses a completed shot only when
-    # this matches what produced it — so editing a recipe (tuning) correctly
+    # versions + gates). The --clean resume short-circuit reuses a completed shot only
+    # when this matches what produced it — so editing a recipe (tuning) correctly
     # re-runs instead of silently reusing the stale output.
     recipe_sig = state.params_hash({
         "pipeline": [[n, p] for n, p in active],
         "impls": {n: STAGE_IMPL_VERSION.get(n, "stub") for n, _ in active},
+        "gates": gates,
     })
 
     m = state.Manifest.load_or_create(manifest_path, source=str(input_path),
@@ -412,13 +419,29 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
         # includes the identity of its input (the prior stage's key, seeded by the
         # segment hash). A change anywhere upstream therefore cascades invalidation
         # down the whole chain instead of a stage falsely reusing a stale output.
+        # Per-shot facts (faces, motion, light) for the gates and for the record.
+        # Cheap, CPU, cached on the segment's identity.
+        features: dict = {}
+        if gates:
+            an_h = state.params_hash({"_seg": seg_h, "_impl": analyze.VERSION})
+            cell = m.cell(shot.id, "analyze")
+            if cell.get("status") == state.DONE and cell.get("params_hash") == an_h:
+                features = cell.get("features", {})
+            else:
+                features = analyze.shot_features(seg, logs / f"{shot.id}_analyze.log")
+                m.mark(shot.id, "analyze", state.DONE, seg, an_h)
+                m.data["shots"][shot.id]["analyze"]["features"] = features
+                m.save()
+            log(f"{shot.id}: " + ", ".join(f"{k}={v}" for k, v in features.items()))
+
         upstream_h = seg_h
         prev = seg
         for name, sparams in active:
             st = STAGE_REGISTRY[name]
+            allowed, why = analyze.gate_ok(features, gates.get(name))
             phash = state.params_hash({**sparams, "_kind": st["kind"],
                                        "_impl": STAGE_IMPL_VERSION.get(name, "stub"),
-                                       "_in": upstream_h})
+                                       "_in": upstream_h, "_gate": allowed})
             dst = sdir / f"{name}.mkv"
             lp = logs / f"{shot.id}_{name}.log"
 
@@ -426,6 +449,18 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
                 log(f"{shot.id}/{name}: cached (skip)")
                 prev = Path(m.cell(shot.id, name)["output_path"])
                 upstream_h = phash
+                continue
+
+            if not allowed:
+                # The gate says this shot does not need the stage: hand the previous
+                # output straight on (no copy), and remember why.
+                log(f"{shot.id}/{name}: skipped by gate ({why})")
+                m.invalidate_from(shot.id, active_names, name)
+                m.mark(shot.id, name, state.DONE, prev, phash)
+                m.data["shots"][shot.id][name]["gated"] = why
+                m.save()
+                upstream_h = phash
+                upstream_ran = True
                 continue
 
             # params or input changed (or never run) -> invalidate this stage onward
