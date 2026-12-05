@@ -342,6 +342,33 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
     upstream_ran = False
     final_shot_files: list[Path] = []
     final_name = active_names[-1]  # last stage in the recipe (its output is reassembled)
+
+    # --clean disk rule (December 2026, after a full reel nearly filled the disk):
+    # the lossless final of ONE shot is 1-2 GB, so 260 of them are 300 GB. Each shot
+    # is therefore encoded to its mp4 tiers the moment its chain finishes, its lossless
+    # files are deleted, and the reel is stitched at the end by stream copy. The disk
+    # holds one shot's worth of lossless files at a time, and a resumed run reuses the
+    # small encoded segments, never a lossless final.
+    enc_params = recipe.get("encode", {})
+    SEG_TIERS = ("viewing", "sharing")
+    seg_enc_h = state.params_hash({**enc_params, "_recipe": recipe_sig, "_mode": "per-shot"})
+    segment_tiers: dict[str, list[Path]] = {t: [] for t in SEG_TIERS}
+
+    def fold_shot(shot_id: str, sdir: Path, final: Path) -> None:
+        log(f"{shot_id}/encode: shot -> mp4 tiers, lossless files deleted")
+        outs = encode.encode_all(final, sdir, "enc", params=enc_params, log_dir=sdir,
+                                 skip_archival=True)
+        m.mark(shot_id, "encode", state.DONE, sdir / "enc.viewing.mp4", seg_enc_h)
+        m.data["shots"][shot_id]["encode"]["outputs"] = outs
+        m.save()
+        for f in sdir.glob("*.mkv"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+        for t in SEG_TIERS:
+            segment_tiers[t].append(sdir / f"enc.{t}.mp4")
+
     for shot in detected:
         sdir = shots_dir / shot.id
         sdir.mkdir(parents=True, exist_ok=True)
@@ -353,11 +380,17 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
         # crashed reel resume at the first unfinished shot — while the signature
         # check ensures a recipe edit (tuning) still forces a proper re-run.
         final_out = sdir / f"{final_name}.mkv"
+        if clean and m.is_valid(shot.id, "encode", seg_enc_h) and \
+                all((sdir / f"enc.{t}.mp4").exists() for t in SEG_TIERS):
+            log(f"{shot.id}: done (resume) -> encoded segments")
+            for t in SEG_TIERS:
+                segment_tiers[t].append(sdir / f"enc.{t}.mp4")
+            continue
         if clean and final_out.exists() and \
                 m.cell(shot.id, final_name).get("status") == state.DONE and \
                 m.data.get("recipe_sigs", {}).get(shot.id) == recipe_sig:
             log(f"{shot.id}: done (resume) -> reuse {final_name}")
-            final_shot_files.append(final_out)
+            fold_shot(shot.id, sdir, final_out)
             continue
 
         # extract segment (resumable). The segment hash carries the reel master's
@@ -419,43 +452,30 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
         m.data.setdefault("recipe_sigs", {})[shot.id] = recipe_sig
         m.save()
 
-        # Disk control for long videos: once a shot's whole chain is done, its
-        # intermediate stage files are dead weight — only the final output (prev)
-        # feeds reassembly. Without this, lossless per-shot intermediates for a
-        # 200+ shot reel balloon to hundreds of GB. Trade-off: a later settings
-        # change re-runs the shot from its segment (no mid-chain resume).
+        # Disk control for long reels: encode this shot now and delete its lossless
+        # files (see the --clean disk rule above). Trade-off: a later settings change
+        # re-runs the shot from its segment (no mid-chain resume).
         if clean:
-            keep = {prev.resolve()}
-            for f in sdir.glob("*.mkv"):
-                if f.resolve() not in keep:
-                    try:
-                        f.unlink()
-                    except OSError:
-                        pass
+            fold_shot(shot.id, sdir, prev)
 
     # --- reassemble + encode ----------------------------------------------
-    enc_params = recipe.get("encode", {})
     if clean:
-        # Disk-safe stitch for long reels: concat the per-shot finals STRAIGHT into
-        # the compressed mp4 tiers — never write a lossless reassembled master or a
-        # FFV1 archival tier (each ~hundreds of GB for a 16-min 1080p reel). Same
-        # approach that built the partial preview.
-        concat_list = job_dir / "_stitch_concat.txt"
-        concat_list.write_text(
-            "".join(f"file '{Path(f).resolve().as_posix()}'\n" for f in final_shot_files),
-            encoding="utf-8")
-        enc_h = state.params_hash({**enc_params, "_stitch": "concat",
-                                   "_n": len(final_shot_files)})
+        # Disk-safe stitch: the shots are already encoded; join them by stream copy.
+        # No lossless reassembled master and no FFV1 archival tier are ever written
+        # (each would be hundreds of GB for a 16-minute 1080p reel).
+        enc_h = state.params_hash({"_segments": [str(p) for p in segment_tiers["viewing"]],
+                                   "_mode": "concat-copy"})
         if m.is_valid(REEL, "encode", enc_h) and not upstream_ran:
             log("encode: cached")
             outputs = m.cell(REEL, "encode").get("outputs", {})
         else:
-            log(f"stitch+encode: concat {len(final_shot_files)} shots -> mp4 tiers "
-                f"(no lossless master)")
-            outputs = encode.encode_all(job_dir / "reassembled.mkv", out_dir,
-                                        out_stem, params=enc_params, log_dir=logs,
-                                        concat_list=concat_list, skip_archival=True)
-            m.mark(REEL, "encode", state.DONE, concat_list, enc_h)
+            log(f"stitch: joining {len(segment_tiers['viewing'])} encoded shots by stream copy")
+            outputs = encode.concat_segments(segment_tiers, out_dir, out_stem, log_dir=logs)
+            first = detected[0].id if detected else None
+            if first:
+                outputs["_viewing_encoder"] = m.cell(first, "encode").get("outputs", {}).get(
+                    "_viewing_encoder", "")
+            m.mark(REEL, "encode", state.DONE, out_dir / f"{out_stem}.viewing.mp4", enc_h)
             m.data["shots"][REEL]["encode"]["outputs"] = outputs
             m.save()
     else:

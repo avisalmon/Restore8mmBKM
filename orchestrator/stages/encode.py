@@ -135,3 +135,27 @@ def encode_all(master: str | Path, out_dir: str | Path, stem: str,
         outputs["preview"] = str(preview)
 
     return outputs
+
+
+def concat_segments(segments: dict[str, list[Path]], out_dir: str | Path, stem: str,
+                    log_dir: str | Path) -> dict[str, str]:
+    """Join per-shot mp4 segments of each tier into the reel's output by stream copy.
+
+    This is the disk-safe path for long reels: every shot was encoded to its tiers the
+    moment it finished (so its lossless final could be deleted), and the reel is a
+    plain concatenation. No re-encode, so quality is exactly what the per-shot encode
+    made, with a keyframe at every cut.
+    """
+    out_dir, log_dir = Path(out_dir), Path(log_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    outputs: dict[str, str] = {}
+    for tier, files in segments.items():
+        if not files:
+            continue
+        lst = log_dir / f"_concat_{tier}.txt"
+        lst.write_text("".join(f"file '{Path(f).resolve().as_posix()}'\n" for f in files), encoding="utf-8")
+        dst = out_dir / f"{stem}.{tier}.mp4"
+        _run([FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
+              "-c", "copy", "-movflags", "+faststart", str(dst)], log_dir / f"concat_{tier}.log")
+        outputs[tier] = str(dst)
+    return outputs
