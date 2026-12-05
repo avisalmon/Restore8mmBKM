@@ -5,6 +5,7 @@
     {
       "stage": "stabilize",
       "params": {
+        "fill": "none",
         "smoothing": 5,
         "optzoom": 0
       }

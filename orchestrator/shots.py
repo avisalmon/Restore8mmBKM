@@ -47,7 +47,8 @@ class Shot:
 
 def detect_shots(master: str | Path,
                  min_scene_len: int = MIN_SCENE_LEN,
-                 adaptive_threshold: float = ADAPTIVE_THRESHOLD) -> list[Shot]:
+                 adaptive_threshold: float = ADAPTIVE_THRESHOLD,
+                 info: "ffio.VideoInfo | None" = None) -> list[Shot]:
     """
     B2: split the reel into shots with PySceneDetect 0.7 AdaptiveDetector.
 
@@ -56,7 +57,7 @@ def detect_shots(master: str | Path,
     unavailable — the whole reel is returned as a single shot, so the pipeline
     still runs.
     """
-    info = ffio.probe(master)
+    info = info or ffio.probe(master)   # the caller usually probed already (minutes on FFV1)
 
     try:
         from scenedetect import AdaptiveDetector, detect

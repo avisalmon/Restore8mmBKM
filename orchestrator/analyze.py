@@ -37,8 +37,13 @@ _FACE_W, _FACE_H = 640, 360     # detection size: YuNet is happy here and it kee
 _MOTION_W, _MOTION_H = 320, 180
 
 
-def _sample(path: Path, fps: float, width: int, height: int, max_frames: int, log) -> np.ndarray:
-    """Up to max_frames BGR frames at `fps`, resized to width x height."""
+def sample_frames(path: Path, fps: float, width: int | None, height: int | None, max_frames: int,
+            log=subprocess.DEVNULL) -> np.ndarray:
+    """Up to max_frames BGR frames at `fps`, resized to width x height (None: native size)."""
+    if width is None or height is None:
+        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                "stream=width,height", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+        width, height = (int(x) for x in probe.stdout.strip().split(",")[:2])
     cmd = [FFMPEG, "-v", "error", "-i", str(path), "-vf", f"fps={fps},scale={width}:{height}",
            "-frames:v", str(max_frames), "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
     raw = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=log).stdout
@@ -57,10 +62,10 @@ def shot_features(segment: str | Path, log_path: str | Path | None = None,
     segment = Path(segment)
     log = open(log_path, "ab") if log_path else subprocess.DEVNULL
     try:
-        faces_frames = _sample(segment, 1.0, _FACE_W, _FACE_H, max_face_frames, log)
+        faces_frames = sample_frames(segment, 1.0, _FACE_W, _FACE_H, max_face_frames, log)
         if len(faces_frames) == 0:   # shorter than a second: take the first frame
-            faces_frames = _sample(segment, 30.0, _FACE_W, _FACE_H, 1, log)
-        motion_frames = _sample(segment, 6.0, _MOTION_W, _MOTION_H, 6 * motion_seconds, log)
+            faces_frames = sample_frames(segment, 30.0, _FACE_W, _FACE_H, 1, log)
+        motion_frames = sample_frames(segment, 6.0, _MOTION_W, _MOTION_H, 6 * motion_seconds, log)
     finally:
         if log not in (subprocess.DEVNULL, None):
             log.close()

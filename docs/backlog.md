@@ -37,3 +37,5 @@ Tier 2 (one experiment each):
 Watch: TIGER, RGFVR, AlbumVSR, DVFace (faces); DART (monochrome reels); deflicker-fusion; FlashVSR tiny.
 - [ ] Grain stage speed: the film model costs about 0.16 s per 1080p frame on one CPU core (about 2 h per 16-minute
       reel at 36 fps, GPU idle meanwhile). Parallelise frames across processes or move the field generation to the GPU.
+- [x] Resume overhead (done 2026-12-05, cached in the manifest): on a restart the pipeline recounted the master's frames with ffprobe (7 min for 16 minutes of
+      FFV1) and reruns shot detection (6.5 min) before the first shot. Cache both in the manifest under the ingest hash.

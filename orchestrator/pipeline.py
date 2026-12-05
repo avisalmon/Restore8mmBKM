@@ -25,6 +25,7 @@ Run:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import shutil
@@ -88,6 +89,17 @@ STAGE_NAMES = [s["name"] for s in STAGES]
 # composes them by name (it cannot invent a stage). This is the boundary that
 # keeps recipes powerful but safe.
 STAGE_REGISTRY = {s["name"]: s for s in STAGES}
+
+
+def impl_version(name: str, params: dict) -> str:
+    """The implementation tag that goes into a stage's cache key. A stage that keeps its
+    old code path behind a parameter keeps the old tag for it, so turning a new model on
+    in one recipe never invalidates the shots other recipes already finished."""
+    if name == "grain":
+        return "noise-v1" if str(params.get("model", "film")) == "noise" else "film-v1"
+    if name == "stabilize":
+        return "v2" if str(params.get("fill", "hold")) == "none" else "v3-fill"
+    return STAGE_IMPL_VERSION.get(name, "stub")
 
 RECIPES = ROOT / "recipes"       # dedicated folder of recipe JSONs
 
@@ -171,7 +183,7 @@ INPROC_IMPL = {
 # the manifest re-runs it even when the params are unchanged — otherwise turning a
 # stub into a real stage (same params) would silently reuse the stale stub output.
 STAGE_IMPL_VERSION = {
-    "stabilize": "v2",            # v2: local stabilization (small smoothing, no zoom)
+    "stabilize": "v3-fill",       # v3: borders filled from neighbouring frames (fill=hold); fill=none keeps v2
     "photometric": "v1",
     "scratch": "removedirt-descratch-v1",   # B6 dust (RemoveDirt) + vertical scratches (DeScratch)
     "denoise": "mdegrain3-v2",    # v2: strength-driven thSAD + matched chroma denoise
@@ -181,7 +193,7 @@ STAGE_IMPL_VERSION = {
     "upscale": "realesrgan-v2",   # v2: params (outscale, fit-back-to-source) via STAGE_PARAMS
     "faces": "keep-v3",   # v3: min face-size gate (skip tiny heads KEEP can't restore)
     "interpolate": "rife-v1",     # B12 RIFE 2x frame interpolation
-    "grain": "film-v1",           # v1 film: midtone-weighted, sized, low chroma (noise model kept)
+    "grain": "film-v1",           # film: midtone-weighted, sized, low chroma; model=noise keeps noise-v1
 }
 
 
@@ -289,7 +301,7 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
     # re-runs instead of silently reusing the stale output.
     recipe_sig = state.params_hash({
         "pipeline": [[n, p] for n, p in active],
-        "impls": {n: STAGE_IMPL_VERSION.get(n, "stub") for n, _ in active},
+        "impls": {n: impl_version(n, p) for n, p in active},
         "gates": gates,
     })
 
@@ -333,14 +345,26 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
         m.mark(REEL, "ingest", state.DONE, master, ingest_h)
         m.save()
 
-    info = ffio.probe(master)
-    log(f"master: {info.size} @ {info.fps:.3f}fps, {info.nframes} frames")
-
-    # --- B2 shot detection ------------------------------------------------
-    detected = shots.detect_shots(master)
+    # Probing an FFV1 master means decoding all of it to count frames (7 minutes for
+    # 16 minutes of film), and shot detection is another 6; both depend only on the
+    # master, so a resumed run reads them from the manifest instead.
+    cached = m.data.get("master_cache") or {}
+    if cached.get("ingest_h") == ingest_h and cached.get("info") and cached.get("shots"):
+        info = ffio.VideoInfo(**cached["info"])
+        detected = [shots.Shot(**s) for s in cached["shots"]]
+        log(f"master: {info.size} @ {info.fps:.3f}fps, {info.nframes} frames (cached)")
+        log(f"shots: {len(detected)} (cached)")
+    else:
+        info = ffio.probe(master)
+        log(f"master: {info.size} @ {info.fps:.3f}fps, {info.nframes} frames")
+        # --- B2 shot detection --------------------------------------------
+        detected = shots.detect_shots(master, info=info)
+        log(f"shots: detected {len(detected)} via AdaptiveDetector")
+        m.data["master_cache"] = {
+            "ingest_h": ingest_h, "info": dataclasses.asdict(info),
+            "shots": [dataclasses.asdict(s) for s in detected]}
     m.register_shots([s.id for s in detected])
     m.save()
-    log(f"shots: detected {len(detected)} via AdaptiveDetector")
 
     # --- per-shot grid ----------------------------------------------------
     # If anything upstream actually re-runs, the reel-level steps that consume
@@ -440,7 +464,7 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
             st = STAGE_REGISTRY[name]
             allowed, why = analyze.gate_ok(features, gates.get(name))
             phash = state.params_hash({**sparams, "_kind": st["kind"],
-                                       "_impl": STAGE_IMPL_VERSION.get(name, "stub"),
+                                       "_impl": impl_version(name, sparams),
                                        "_in": upstream_h, "_gate": allowed})
             dst = sdir / f"{name}.mkv"
             lp = logs / f"{shot.id}_{name}.log"
