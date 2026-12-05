@@ -35,3 +35,5 @@ Tier 2 (one experiment each):
 - [ ] FFmpeg 9.1, SVT-AV1 4.3, NVENC AV1 viewing tier, torch 2.15.
 
 Watch: TIGER, RGFVR, AlbumVSR, DVFace (faces); DART (monochrome reels); deflicker-fusion; FlashVSR tiny.
+- [ ] Grain stage speed: the film model costs about 0.16 s per 1080p frame on one CPU core (about 2 h per 16-minute
+      reel at 36 fps, GPU idle meanwhile). Parallelise frames across processes or move the field generation to the GPU.

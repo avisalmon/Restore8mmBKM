@@ -50,6 +50,7 @@
     {
       "stage": "grain",
       "params": {
+        "model": "noise",
         "strength": 6
       }
     }

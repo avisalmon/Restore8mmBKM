@@ -177,7 +177,7 @@ STAGE_IMPL_VERSION = {
     "upscale": "realesrgan-v2",   # v2: params (outscale, fit-back-to-source) via STAGE_PARAMS
     "faces": "keep-v3",   # v3: min face-size gate (skip tiny heads KEEP can't restore)
     "interpolate": "rife-v1",     # B12 RIFE 2x frame interpolation
-    "grain": "noise-v1",          # B11 grain re-injection
+    "grain": "film-v1",           # v1 film: midtone-weighted, sized, low chroma (noise model kept)
 }
 
 
