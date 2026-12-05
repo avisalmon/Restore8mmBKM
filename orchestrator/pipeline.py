@@ -94,7 +94,7 @@ STAGE_REGISTRY = {s["name"]: s for s in STAGES}
 # The keys that only choose a code path. They are carried by the impl tag (below), so
 # they stay OUT of the parameter hash: an old shot made with the implicit default keeps
 # its cache when a recipe later spells that default out.
-MODE_KEYS = {"grain": {"model"}, "stabilize": {"edges"}, "scratch": {"method"}}
+MODE_KEYS = {"grain": {"model"}, "stabilize": {"edges"}, "scratch": {"method"}, "faces": {"mode"}}
 
 
 def hash_params(name: str, params: dict) -> dict:
@@ -112,6 +112,8 @@ def impl_version(name: str, params: dict) -> str:
     if name == "scratch":
         return ("spotless-descratch-v1" if str(params.get("method", "removedirt")) == "spotless"
                 else "removedirt-descratch-v1")
+    if name == "faces":
+        return "keep-tracks-v1" if str(params.get("mode", "whole")) == "tracks" else "keep-v3"
     return STAGE_IMPL_VERSION.get(name, "stub")
 
 RECIPES = ROOT / "recipes"       # dedicated folder of recipe JSONs
@@ -204,7 +206,7 @@ STAGE_IMPL_VERSION = {
     "sharpen": "cas-unsharp-v1",  # CAS + unsharp mask (classical CV sharpening)
     "color": "v4",                # v4: + saturation/contrast eq pop (layer 4)
     "upscale": "realesrgan-v2",   # v2: params (outscale, fit-back-to-source) via STAGE_PARAMS
-    "faces": "keep-v3",   # v3: min face-size gate (skip tiny heads KEEP can't restore)
+    "faces": "keep-v3",   # whole-frame KEEP behind a face-size gate; mode=tracks is keep-tracks-v1 (every face, per track)
     "interpolate": "rife-v1",     # B12 RIFE 2x frame interpolation
     "grain": "film-v1",           # film: midtone-weighted, sized, low chroma; model=noise keeps noise-v1
 }

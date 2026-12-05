@@ -59,7 +59,9 @@
     },
     {
       "stage": "faces",
-      "params": {},
+      "params": {
+        "mode": "whole"
+      },
       "when": {
         "faces_min": 1,
         "faces_max": 3,
