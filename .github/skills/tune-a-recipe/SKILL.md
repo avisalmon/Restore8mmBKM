@@ -35,6 +35,7 @@ pipeline looks in `my_reels\recipes\` first, so `--recipe family_warm` just work
 | "too orange / too warm" | `color.lut_blend` | 0.22 -> 0.1 or 0 |
 | "washed out", "dull" | `color.saturation`, `light.contrast` | 1.2 -> 1.35; 0.08 -> 0.12 |
 | "too colorful" | `color.saturation` | -> 1.0 |
+| "the colour jumps from shot to shot", "one shot is pink, the next green" | `color.reference` | add `"reference": "reel"` (one white balance for the reel, each shot pulled 60% toward it; `reference_strength` 0.6 -> 0.8 for more) |
 | "dark faces", "milky blacks" | `light.black_strength` | 0.55 -> 0.4 (less lift) or 0.7 |
 | "motion looks fake / soap opera" | remove the `interpolate` stage | keeps the film's own cadence |
 | "I miss the film grain" | `grain.strength` | 7 -> 12 |

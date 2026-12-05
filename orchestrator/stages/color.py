@@ -155,9 +155,90 @@ def _neutral_means(src: str | Path, stretch_maps: list[np.ndarray],
     return [float(sums[c] / count) for c in range(3)]
 
 
+def wb_gains(means: list[float]) -> list[float]:
+    """Gray-world gains (B, G, R) that make these channel means equal."""
+    gray = float(np.mean(means))
+    return [gray / m if m > 1e-3 else 1.0 for m in means]
+
+
+def blend_gains(shot: list[float], reel: list[float] | None, strength: float) -> list[float]:
+    """The shot's white-balance gains pulled toward the reel's (geometrically) by `strength`:
+    0 = each shot balanced on its own (the old behaviour), 1 = one balance for the whole reel.
+    A reel was shot on one film stock under a few lights, so its shots should agree on what
+    is white; a shot that is mostly a pink dress or a green lawn must not be balanced as if
+    the dress were gray. The reel prior is what keeps it honest (December 2026, tier 2 item 6)."""
+    if reel is None or strength <= 0:
+        return list(shot)
+    s = min(1.0, float(strength))
+    return [float(np.exp((1 - s) * np.log(max(a, 1e-6)) + s * np.log(max(b, 1e-6)))) for a, b in zip(shot, reel)]
+
+
+def sample_shot(master: str | Path, start_s: float, dur_s: float, width: int = 480,
+                max_frames: int = 6) -> list[np.ndarray]:
+    """A few frames of one shot straight from the master (input seek, so it is quick)."""
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{start_s:.3f}", "-i", str(master), "-t", f"{max(dur_s, 0.05):.3f}",
+           "-vf", f"fps={max_frames / max(dur_s, 0.05):.4f},scale={width}:-2", "-frames:v", str(max_frames),
+           "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
+    raw = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                            "-of", "csv=p=0", str(master)], capture_output=True, text=True).stdout.strip()
+    w, h = (int(x) for x in probe.split(",")[:2])
+    height = int(round(h * width / w)) & ~1
+    n = len(raw) // (width * height * 3)
+    return list(np.frombuffer(raw[: n * width * height * 3], np.uint8).reshape(n, height, width, 3))
+
+
+def shot_gains(frames: list[np.ndarray], clip_percent: float, neutral_sat: float | None) -> list[float] | None:
+    """The gray-world gains this shot would get on its own, from a few of its frames: the same
+    stretch and the same near-neutral estimate the stage uses, so the prior lives in the same space."""
+    if not frames:
+        return None
+    hist = np.zeros((3, 256), dtype=np.float64)
+    for f in frames:
+        for c in range(3):
+            hist[c] += np.bincount(f[:, :, c].ravel(), minlength=256)
+    maps = _stretch_maps(hist, clip_percent)
+    if neutral_sat is not None:
+        sums = np.zeros(3); count = 0
+        for f in frames:
+            s = np.empty(f.shape, dtype=np.float32)
+            for c in range(3):
+                s[:, :, c] = maps[c][f[:, :, c]]
+            fs, k = _neutral_sum(s, neutral_sat)
+            sums += fs; count += k
+        if count >= 200:
+            return wb_gains([float(sums[c] / count) for c in range(3)])
+    means = [float((hist[c] * maps[c]).sum() / hist[c].sum()) if hist[c].sum() > 0 else 128.0 for c in range(3)]
+    return wb_gains(means)
+
+
+def reel_prior(master: str | Path, shots: list[tuple[int, int]], fps: float, params: dict,
+               log=None) -> dict:
+    """The reel's white balance: the per-channel MEDIAN of every shot's own gray-world gains,
+    from a few frames of each shot. Shots shorter than half a second are skipped. Returns
+    {"gains": [b, g, r], "shots": n} (gains [1, 1, 1] when nothing could be measured)."""
+    clip_percent = float(params.get("clip_percent", 0.5))
+    neutral = float(params.get("neutral_sat", 0.15)) if params.get("neutral_wb", False) else None
+    per_shot = []
+    for start, end in shots:
+        if end - start < fps / 2:
+            continue
+        g = shot_gains(sample_shot(master, start / fps, (end - start) / fps), clip_percent, neutral)
+        if g:
+            per_shot.append(g)
+    if not per_shot:
+        return {"gains": [1.0, 1.0, 1.0], "shots": 0}
+    med = np.median(np.array(per_shot), axis=0)
+    out = {"gains": [round(float(x), 4) for x in med], "shots": len(per_shot)}
+    if log:
+        log(f"color: reel white-balance prior from {len(per_shot)} shots: gains B/G/R = {out['gains']}")
+    return out
+
+
 def _build_luts(hist: np.ndarray, clip_percent: float, white_balance: bool,
                 strength: float, blue_shadow: float = 0.0,
-                shadow_knee: int = 96, wb_means: list[float] | None = None) -> np.ndarray:
+                shadow_knee: int = 96, wb_means: list[float] | None = None,
+                prior: list[float] | None = None, prior_strength: float = 0.0) -> np.ndarray:
     """Fold cast-removal stretch + gray-world WB + strength blend into 3x256 LUTs.
 
     blue_shadow (0..1) additionally attenuates the BLUE channel in shadows — old
@@ -166,6 +247,8 @@ def _build_luts(hist: np.ndarray, clip_percent: float, white_balance: bool,
 
     wb_means (optional): channel means to drive gray-world from, instead of the
     all-pixel stretched means — used to pass in the near-neutral estimate.
+    prior / prior_strength: the reel's white-balance gains and how far to pull this
+    shot's gains toward them (see blend_gains).
     """
     idx = np.arange(256, dtype=np.float64)
     stretched_maps = _stretch_maps(hist, clip_percent)
@@ -177,8 +260,7 @@ def _build_luts(hist: np.ndarray, clip_percent: float, white_balance: bool,
 
     if white_balance:
         means = wb_means if wb_means is not None else stretched_means
-        gray = float(np.mean(means))
-        gains = [gray / m if m > 1e-3 else 1.0 for m in means]
+        gains = blend_gains(wb_gains(means), prior, prior_strength)
     else:
         gains = [1.0, 1.0, 1.0]
 
@@ -222,8 +304,12 @@ def run(src: str | Path, dst: str | Path, params: dict | None = None,
     if white_balance and neutral_wb:
         wb_means = _neutral_means(src, _stretch_maps(hist, clip_percent), neutral_sat)
 
+    # Reel prior (reference="reel"): the pipeline measured the whole reel's white balance
+    # and passed it in as _reel_gains; pull this shot's gains toward it.
+    prior = params.get("_reel_gains")
+    prior_strength = float(params.get("reference_strength", 0.6)) if prior else 0.0
     luts = _build_luts(hist, clip_percent, white_balance, strength, blue_shadow,
-                       wb_means=wb_means)
+                       wb_means=wb_means, prior=prior, prior_strength=prior_strength)
 
     def corrected():
         for frame in ffio.read_frames(src):

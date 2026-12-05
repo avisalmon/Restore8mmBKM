@@ -381,6 +381,33 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
     m.register_shots([s.id for s in detected])
     m.save()
 
+    # --- reel-level colour prior (December 2026, tier 2 item 6) -------------
+    # A colour stage with reference="reel" balances every shot toward the reel's own
+    # white balance (the median of all shots' gray-world gains) instead of each shot
+    # alone. The prior depends only on the master and the colour params, so it is
+    # cached in the manifest; it is injected into the stage's params, which puts it in
+    # the cache key and the recipe signature (a new prior re-runs the colour stage).
+    for i, (name, sparams) in enumerate(active):
+        if name == "color" and str(sparams.get("reference", "")) == "reel":
+            prior_sig = state.params_hash({"_ingest": ingest_h, "clip_percent": sparams.get("clip_percent", 0.5),
+                                           "neutral_wb": sparams.get("neutral_wb", False),
+                                           "neutral_sat": sparams.get("neutral_sat", 0.15), "_v": "wb-prior-v1"})
+            cache = (m.data.get("master_cache") or {}).get("color_prior") or {}
+            if cache.get("sig") == prior_sig:
+                prior = cache["prior"]
+                log(f"color: reel white-balance prior (cached): gains B/G/R = {prior['gains']}")
+            else:
+                prior = color.reel_prior(master, [(s.start_frame, s.end_frame) for s in detected], info.fps,
+                                         sparams, log=log)
+                m.data.setdefault("master_cache", {})["color_prior"] = {"sig": prior_sig, "prior": prior}
+                m.save()
+            active[i] = (name, {**sparams, "_reel_gains": prior["gains"]})
+    recipe_sig = state.params_hash({
+        "pipeline": [[n, hash_params(n, p)] for n, p in active],
+        "impls": {n: impl_version(n, p) for n, p in active},
+        "gates": gates,
+    })
+
     # --- per-shot grid ----------------------------------------------------
     # If anything upstream actually re-runs, the reel-level steps that consume
     # it (reassemble -> encode) must redo too, even though their own param hash
