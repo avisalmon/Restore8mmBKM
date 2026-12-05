@@ -40,7 +40,13 @@ Tier 1 (visible, cheap, high confidence):
       Result below when it is in. Until then `removedirt` stays the default.
 
 Tier 2 (one experiment each):
-- [ ] Grade the reel to its best frame (classical transfer, then VideoColorGrading LUT).
+- [ ] Grade the reel to its best frame. First step built 2026-12-05: `color` `"reference": "reel"`, a reel-level
+      white-balance prior (the median of every shot's own gray-world gains, measured on the master once, cached in
+      the manifest) that each shot's gains are pulled toward (`reference_strength` 0.6). Measured on the family reel:
+      the per-shot gains already agree to about 1 percent (B/G/R std 0.012/0.009/0.013), so on THIS reel the prior
+      changes little; the 17-unit red-green range between finished shots is mostly real scene content (a pink dress,
+      a brown hall), which a prior must not flatten. Worth having for reels with lawns and dresses; not a default.
+      Still open: a reference FRAME the user picks ("grade to this one"), and a learned LUT on top.
 - [ ] BasicVSR++ via vsbasicvsrpp for shimmer-free upscale.
 - [ ] The automatic judge: first version built 2026-12-05 as `tools/judge.py` (`metrics`: flicker, sharpness, halo,
       grain, shimmer, consecutive-frame SSIM, saturation; `pair`: contact sheets plus six forced-choice questions to a
