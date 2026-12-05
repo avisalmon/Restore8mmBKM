@@ -5,7 +5,7 @@
     {
       "stage": "stabilize",
       "params": {
-        "fill": "none",
+        "edges": "wobble",
         "smoothing": 5,
         "optzoom": 0
       }
@@ -20,7 +20,9 @@
     },
     {
       "stage": "scratch",
-      "params": {}
+      "params": {
+        "method": "removedirt"
+      }
     },
     {
       "stage": "denoise",

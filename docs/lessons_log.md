@@ -5,6 +5,12 @@ They come from real sessions; most of them came from something going wrong.
 
 ## 2026-12-05
 
+- **Runners are read from disk per shot: never edit them under a running reel; recipes spell every mode out.**
+  [gotchas.md](gotchas.md) #8, #9
+- **A fill that invents pixels loses to a crop that does not.** The border fill from neighbouring frames left a frozen
+  strip; a per-shot crop to what 95 percent of frames cover keeps the edges still with nothing invented.
+  [tech_review_2026-12.md](background/tech_review_2026-12.md) tier 1 item 1
+
 - **A long run must bound its disk use per unit of work, and the estimate must be measured, not guessed.** The first
   full reel from this repo would have filled the disk at shot 110; shots are now encoded and freed as they finish.
   [gotchas.md](gotchas.md) #7

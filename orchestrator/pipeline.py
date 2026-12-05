@@ -91,6 +91,16 @@ STAGE_NAMES = [s["name"] for s in STAGES]
 STAGE_REGISTRY = {s["name"]: s for s in STAGES}
 
 
+# The keys that only choose a code path. They are carried by the impl tag (below), so
+# they stay OUT of the parameter hash: an old shot made with the implicit default keeps
+# its cache when a recipe later spells that default out.
+MODE_KEYS = {"grain": {"model"}, "stabilize": {"edges"}, "scratch": {"method"}}
+
+
+def hash_params(name: str, params: dict) -> dict:
+    return {k: v for k, v in params.items() if k not in MODE_KEYS.get(name, ())}
+
+
 def impl_version(name: str, params: dict) -> str:
     """The implementation tag that goes into a stage's cache key. A stage that keeps its
     old code path behind a parameter keeps the old tag for it, so turning a new model on
@@ -98,7 +108,10 @@ def impl_version(name: str, params: dict) -> str:
     if name == "grain":
         return "noise-v1" if str(params.get("model", "film")) == "noise" else "film-v1"
     if name == "stabilize":
-        return "v2" if str(params.get("fill", "hold")) == "none" else "v3-fill"
+        return "v2" if str(params.get("edges", "still")) == "wobble" else "v3-still"
+    if name == "scratch":
+        return ("spotless-descratch-v1" if str(params.get("method", "removedirt")) == "spotless"
+                else "removedirt-descratch-v1")
     return STAGE_IMPL_VERSION.get(name, "stub")
 
 RECIPES = ROOT / "recipes"       # dedicated folder of recipe JSONs
@@ -183,9 +196,9 @@ INPROC_IMPL = {
 # the manifest re-runs it even when the params are unchanged — otherwise turning a
 # stub into a real stage (same params) would silently reuse the stale stub output.
 STAGE_IMPL_VERSION = {
-    "stabilize": "v3-fill",       # v3: borders filled from neighbouring frames (fill=hold); fill=none keeps v2
+    "stabilize": "v3-still",      # v3: edges kept still by a per-shot crop (edges=still); edges=wobble keeps v2
     "photometric": "v1",
-    "scratch": "removedirt-descratch-v1",   # B6 dust (RemoveDirt) + vertical scratches (DeScratch)
+    "scratch": "spotless-descratch-v1",     # motion-compensated median (SpotLess idea); method=removedirt keeps the old tag
     "denoise": "mdegrain3-v2",    # v2: strength-driven thSAD + matched chroma denoise
     "light": "levels-eq-v4",      # v4: + black_strength scaler (gentler auto lift)
     "sharpen": "cas-unsharp-v1",  # CAS + unsharp mask (classical CV sharpening)
@@ -300,7 +313,7 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
     # when this matches what produced it — so editing a recipe (tuning) correctly
     # re-runs instead of silently reusing the stale output.
     recipe_sig = state.params_hash({
-        "pipeline": [[n, p] for n, p in active],
+        "pipeline": [[n, hash_params(n, p)] for n, p in active],
         "impls": {n: impl_version(n, p) for n, p in active},
         "gates": gates,
     })
@@ -463,7 +476,7 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
         for name, sparams in active:
             st = STAGE_REGISTRY[name]
             allowed, why = analyze.gate_ok(features, gates.get(name))
-            phash = state.params_hash({**sparams, "_kind": st["kind"],
+            phash = state.params_hash({**hash_params(name, sparams), "_kind": st["kind"],
                                        "_impl": impl_version(name, sparams),
                                        "_in": upstream_h, "_gate": allowed})
             dst = sdir / f"{name}.mkv"

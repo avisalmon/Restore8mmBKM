@@ -21,11 +21,17 @@
 Full reasoning, confidence and the deciding experiment per item: [background/tech_review_2026-12.md](background/tech_review_2026-12.md).
 
 Tier 1 (visible, cheap, high confidence):
-- [ ] Fill the black stabilization borders: neighbour-frame fill (mvtools DePan), then ProPainterX for the remainder.
-- [ ] Film grain instead of flat noise: midtone-weighted, 2 to 4 px, chroma at a third.
-- [ ] Per-shot gates (face count and size, motion, exposure) that decide which GPU stages run.
+- [x] Still edges (done 2026-12-05 as `stabilize` edges="still"): a per-shot crop to what 95 percent of frames cover,
+      padded back; on a real shot the picture edge moved on 115 of 131 frames before and on 3 after, for an 11 px crop.
+      A neighbour-frame fill was tried first and left a frozen strip. Recipes keep edges="wobble" until the TV A/B.
+- [ ] Border fill for the rare lurch frames (ProPainterX), only if the 5 percent slivers bother anyone.
+- [x] Film grain (done 2026-12-05 as `grain` model="film"); recipes keep model="noise" until the TV A/B picks.
+- [x] Per-shot gates (done 2026-12-05, `orchestrator/analyze.py`, YuNet; Max recipe gated).
 - [ ] Faces per track: crop per face, short KEEP window, feathered paste-back, 70 to 80% blend; profile the 6 h per minute.
-- [ ] SpotLess instead of RemoveDirt for dust.
+- [ ] SpotLess instead of RemoveDirt for dust: built as `scratch` method "spotless" (motion-compensated median, mvtools
+      MCompensate + Clense, no new DLLs). First A/B on a 131-frame hall shot with almost no dust: RemoveDirt changed
+      2 moving px per frame, SpotLess (thsad 5000) changed 1191 moving px and 25 static px per frame. Needs a shot with
+      visible dust and a look at the moving areas (try thsad 1200) before it can be the default.
 
 Tier 2 (one experiment each):
 - [ ] Grade the reel to its best frame (classical transfer, then VideoColorGrading LUT).

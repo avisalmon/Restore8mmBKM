@@ -23,3 +23,12 @@ Skills point at these numbers: add new ones at the end, never renumber. Only tra
    its chain finishes, deletes the shot's lossless files, and stitches the reel by stream copy, so the disk holds one
    shot's worth of lossless files plus the lossless master (about 5 GB per 15 minutes). A run started before the fix
    is folded on its next start. The doctor still warns under 100 GB free until the peak is measured on a full reel.
+8. **A runner script edited while a reel runs changes the reel.** The orchestrator starts each runner
+   (`runners/*/run_*.py`) as a fresh process per shot, so it reads whatever is on disk at that moment; the
+   in-process stages do not. One edit to the dust runner's default mid-run would have re-dusted 230 shots with an
+   untested method. Rule: recipes name every mode explicitly, new code paths are never the implicit default until
+   their A/B is done, and nobody edits `runners/` while a reel is running.
+9. **Changing what goes into the recipe signature retires every old run's fast resume.** The `--clean` short-circuit
+   compares a signature of the whole recipe; adding gates to it in December 2026 meant the 31 shots of a running
+   reel were recomputed (about 80 minutes). Mode keys are now kept out of the hashes (`MODE_KEYS`), so spelling
+   a default out in a recipe no longer invalidates anything; a signature formula change still does.

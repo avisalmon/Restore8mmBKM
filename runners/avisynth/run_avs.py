@@ -60,15 +60,39 @@ def avs_header(src: Path, idx: Path) -> str:
 
 
 def avs_scratch(params: dict | None = None) -> str:
-    # dust/dirt (RemoveDirt) THEN vertical-scratch removal (DeScratch).
-    # DeScratch removes vertical film scratches directly. Conservative params so it
-    # targets thin, long, near-vertical lines and leaves real vertical structures
-    # (poles, edges) alone: mindif=6 (clear scratches only), maxwidth=5 (thin),
-    # minlen=100 (long), maxangle=3 (near-vertical).
+    """Dust and dirt, then vertical scratches (DeScratch).
+
+    method "spotless" (December 2026, in A/B): motion-compensated temporal
+      median. The previous and next frames are warped onto the current one with
+      mvtools (MCompensate), then Clense takes the per-pixel median of the three.
+      A speck that exists on one frame only disappears; a moving object does not,
+      because its neighbours were moved to where it is now. Where the vectors are
+      bad (SAD above thsad: occlusions, cuts) MCompensate hands back the current
+      frame, so the median changes nothing there. This is the Doom9 "SpotLess"
+      idea, written out in its simplest form.
+    method "removedirt" (default until the A/B decides): Clense + RestoreMotionBlocks
+      (no motion compensation: static dust only, motion blocks copied back from the source).
+    """
+    p = params or {}
+    method = str(p.get("method", "removedirt"))
+    descratch = 'DeScratch(mindif=6, maxwidth=5, minlen=100, maxangle=3)\n'
+    if method == "removedirt":
+        return (
+            'cln = src.Clense()\n'
+            'dedust = RestoreMotionBlocks(cln, src, dist=1, dmode=2, gmthreshold=80, mthreshold=160)\n'
+            'dedust.' + descratch
+        )
+    if method != "spotless":
+        raise ValueError(f"scratch: unknown method {method!r} (spotless or removedirt)")
+    thsad = int(p.get("thsad", 5000))      # vectors worse than this fall back to the current frame
+    blksz = int(p.get("blksize", 16))
     return (
-        'cln = src.Clense()\n'
-        'dedust = RestoreMotionBlocks(cln, src, dist=1, dmode=2, gmthreshold=80, mthreshold=160)\n'
-        'dedust.DeScratch(mindif=6, maxwidth=5, minlen=100, maxangle=3)\n'
+        'sup = src.MSuper(pel=2, sharp=2)\n'
+        f'vec = sup.MAnalyse(multi=true, delta=1, blksize={blksz}, overlap={blksz // 2}, '
+        'truemotion=true, search=5)\n'   # no dct=7: that needs an FFTW dll we do not ship
+        f'comp = src.MCompensate(sup, vec, tr=1, thSAD={thsad}, thSAD2={thsad})\n'
+        'dedust = comp.Clense().SelectEvery(3, 1)\n'
+        'dedust.' + descratch
     )
 
 
@@ -143,10 +167,17 @@ def main() -> int:
     except (ValueError, TypeError):
         params = {}
 
+    # A bad recipe parameter is a real error, not a passthrough: build the script first.
+    try:
+        script_body = body(params)
+    except ValueError as e:
+        log_line(log, f"bad params: {e}")
+        return 2
+
     avs = dst.parent / f"_{args.stage}.avs"
     idx = dst.parent / f"_{args.stage}.ffindex"
     try:
-        avs.write_text(avs_header(src, idx) + body(params), encoding="ascii")
+        avs.write_text(avs_header(src, idx) + script_body, encoding="ascii")
         log_line(log, f"{args.stage}: {src.name} -> avs -> ffv1")
         rc = subprocess.run(
             ["ffmpeg", "-y", "-v", "error", "-i", str(avs),
