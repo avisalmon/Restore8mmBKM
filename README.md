@@ -70,6 +70,8 @@ Verified on 5 December 2026, on one PC (Windows 11, RTX 4060 Laptop 8 GB, Python
 * Smoke test (Family and Max) on the bundled clip: every stage ran, 20 fps in, 40 fps out.
 * A 30-second sample of a **real family reel** with Family: 8 shots, every stage did its work, 25 minutes; the
   before/after looks right.
+* Max on 3 seconds of the same reel: the face runner restored real faces (54 frames); 18 minutes, so Max is for
+  short moments, not whole reels.
 * The recipes and the workflow come from the maintainer's workshop repo, where full reels were restored and watched
   (the examples on the start page).
 

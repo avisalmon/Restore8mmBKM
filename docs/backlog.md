@@ -10,8 +10,8 @@
       full build. Run the smoke test and a sample with 9.0.2.
 - [ ] **Disk space per reel** (the "about 100 GB for 15 minutes" figure) is an estimate. Measure the peak size of
       `my_reels/work/` during a full reel with and without `--clean`.
-- [ ] **Time per film minute** for Faithful, Vivid and Max is estimated; Family's comes from a measured full reel
-      (about 9 hours for 16.5 minutes) and a measured 30-second sample.
+- [ ] **Time per film minute** for Faithful and Vivid is estimated. Measured: Family (a full reel, about 9 hours for
+      16.5 minutes, and a 30-second sample, 25 minutes) and Max (3 seconds, 18 minutes: about 6 hours per film minute).
 - [ ] **Other GPUs**: only an 8 GB RTX 4060 Laptop is tested. A 12-16 GB card should simply be faster; a 6 GB card
       is refused by the doctor and untested.
 - [ ] **Full reel run from this repo** (not only from the workshop repo it came from), end to end, then watched.

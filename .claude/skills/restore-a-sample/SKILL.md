@@ -46,10 +46,10 @@ Invoke-Item my_reels\restored\reel1\_before_after_family.mp4
 | `faithful` | gentle: how it looked when new, grain kept | a little less than Family (not measured) |
 | `family` | the default: steady, clean, natural warm color, 2x smoother motion | about 35 min (measured) |
 | `vivid` | cleaner and punchier color and sharpness; less "film" | about the same as Family (not measured) |
-| `max` | Family plus AI upscale and face restoration; can look waxy | several times Family (not measured) |
+| `max` | Family plus AI upscale and face restoration; can look waxy | about 6 hours (measured on 3 seconds): a full reel takes days; sample it on 5-10 seconds only |
 
 Measured on an RTX 4060 Laptop (8 GB): a 30-second Family sample took 25 minutes (18 for the shots, 6 for the final
-encodes), and a 16.5-minute reel about 9 hours. Say the others are estimates. A faster GPU is faster.
+encodes), and a 16.5-minute reel about 9 hours; 3 seconds of Max took 18 minutes. Say the others are estimates. A faster GPU is faster.
 
 ## 4. Let them judge
 
