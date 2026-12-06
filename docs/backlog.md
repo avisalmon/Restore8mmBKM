@@ -37,13 +37,26 @@ Tier 1 (visible, cheap, high confidence):
       512 px window per face, KEEP per track with a short window, paste-back blended only where KEEP changed pixels,
       `blend` 0.75). On the sample's table shot the tracker found 16 face tracks and keeps up to 6 at a time. The
       runner logs a time per phase (decode, detect, each track, paste, encode) so the 6 h per minute gets explained.
-      **Still to do: the GPU A/B against mode="whole" on the sample, then flip the default and `max.json`.**
+      **A/B on the GPU (2026-12-06, the 131-frame table shot, 16 tracks found, 12 restored):** the old mode restored
+      one face per frame (the biggest) and left the other four untouched; the track mode restored all five, visibly
+      (glasses, eyes, mouths), per-face crops in `my_reels/experiments/faces/compare_frame*.png` and a side-by-side
+      clip. Cost: 658 s against 284 s for the shot (2.3x; KEEP costs about 1.3 s per face frame whatever the window,
+      so the time is the number of face tracks, 12 here). Whole-picture numbers are unchanged (faces are small).
+      The open question is the maintainer's on the TV: the restored faces are sharper and still look like the same
+      people at 75 percent blend, but the risk of "a different person" is exactly what a person must judge.
+      `max.json` keeps mode="whole" until that call; the recommendation is "tracks".
 - [ ] SpotLess instead of RemoveDirt for dust: built as `scratch` method "spotless" (motion-compensated median, mvtools
       MCompensate + Clense, no new DLLs). A dust census of every scan on this PC (specks that exist on one frame only,
       counted where nothing moves) found no dusty reel: the family reel has about 2 specks per frame at 480p, the two
       older scans are grainy, not dusty. So the A/B runs on **synthetic dust** (25 known specks per frame on the hall
       shot, `my_reels/experiments/dust3`): removed fraction and damage outside the specks, still vs moving areas.
-      Result below when it is in. Until then `removedirt` stays the default.
+      **Result (2026-12-06, 131 frames, 49 percent of the picture moving):** RemoveDirt removed 21 percent of the
+      speck energy, SpotLess (thsad 5000) 96 percent and SpotLess (thsad 1200) 81 percent. Change to clean pixels,
+      mean gray levels: still areas 0.73 for all three; moving areas 1.45 (RemoveDirt) against 1.85 and 1.82
+      (SpotLess). Time: 3 s against 14 s for the shot. So SpotLess takes out four to five times more dust for about a
+      quarter more change where things move, on synthetic round specks; real dust may behave differently, and this
+      reel has almost none. Recommendation: `spotless` at thsad 5000 for a reel that is visibly dusty, `removedirt`
+      stays the default for clean scans like this one. The maintainer picks.
 
 Tier 2 (one experiment each):
 - [ ] Grade the reel to its best frame. First step built 2026-12-05: `color` `"reference": "reel"`, a reel-level
