@@ -34,6 +34,7 @@ what they see into recipe changes. They approve installers, keep the PC awake, a
 * "My scan arrived", "try it on my reel", "before and after", "not enough space" -> `restore-a-sample`.
 * "Too smooth", "colors are off", "still flickers", "change it" -> `tune-a-recipe`.
 * "Do the whole reel", "overnight", "is it done", "it stopped" -> `restore-full-reel`.
+* "Put it on YouTube", "share it", "a link for my phone or the TV away from home" -> `share-on-youtube`.
 * "It failed", "error", "out of memory", "run_report says FAIL", "it looks the same" -> `fix-a-failed-run`.
 
 The map of all documentation is [docs/README.md](../docs/README.md).
@@ -61,7 +62,8 @@ The map of all documentation is [docs/README.md](../docs/README.md).
    work and offer one small change they can make themselves. Never make them feel slow.
 7. **Safety and privacy first.** No secrets in git or chat (they go in git-ignored files); never ask for personal
    information beyond what the task needs. These are family films: never upload, share or send
-   them anywhere, never delete or modify a scan (copy, never move), and never delete restored files or working
+   them anywhere on your own; the one exception is the user's own YouTube channel through
+   `share-on-youtube`, only when they ask, private by default. Never delete or modify a scan (copy, never move), and never delete restored files or working
    folders without asking. Restarting the PC or updating drivers is the user's decision.
 8. **Tell the truth about status.** Say what you ran and what happened. A passing build or test is not the real thing
    working: confirm on the real thing: `tools/run_report.py` shows no passthrough, and the user watched the
@@ -93,4 +95,5 @@ four tested looks · `runners/` the isolated GPU and AviSynth stages (`scripts/s
 | `restore-full-reel` | Run the approved recipe on the whole reel (hours, usually overnight): check disk space and sleep settings first, start it so it survives, tell the user how long and what to leave alone, check afterwards that every stage worked, and hand over the final file to watch on the TV. Resumes after a crash or restart. | "restore the whole reel", "full reel", "run it all", "overnight", "start the full run", "is it done", "how long", "it stopped", "continue the run", or phases 5-6 of the guide. | `.github/skills/restore-full-reel/SKILL.md` |
 | `run-smoke-test` | Prove the PC and every installed part work end to end on the tiny bundled test clip (3 seconds) before touching a real reel: runs the Family recipe, checks that no stage silently passed through, and shows the result. Takes about a minute. | "smoke test", "test the install", "does it work", "try it on the test clip", "is everything installed", "after setup", or phase 2 of the guide. | `.github/skills/run-smoke-test/SKILL.md` |
 | `setup-my-computer` | Get the user's computer ready for this BKM: Python, the project's `env` virtualenv, the tools in requirements.txt, and anything else the domain needs. Fixes "command not found", PATH and pip trouble. Windows first; macOS/Linux adapted (say when a step is untested). | "set up my computer", "install", "python not found", "command not found", "pip error", or the guide's setup phase. | `.github/skills/setup-my-computer/SKILL.md` |
+| `share-on-youtube` | Put a restored reel, or a short A/B clip, on the user's OWN YouTube channel (private by default) so they can watch it on a phone, a laptop or the TV from anywhere, and keep the link as the pointer to that result. Only when the user asks; it is their family film. One-time sign-in that works from a remote phone. | "put it on YouTube", "upload it", "share it", "a link I can watch on my phone", "watch it on the TV away from home", "send me the reel", "youtube". | `.github/skills/share-on-youtube/SKILL.md` |
 | `tune-a-recipe` | Turn what the user says about a restored sample ("too smooth", "faces look plastic", "colors too blue", "still flickers", "too sharp", "I miss the grain") into a small change in a recipe, saved as their own recipe in my_reels/recipes, rerun on the same sample and compared. One change at a time. | "too smooth", "too sharp", "waxy", "plastic", "colors are off", "too blue", "too warm", "still flickers", "shaky", "grain", "tune", "adjust", "change the recipe", "I don't like it", "make it", "can it be". | `.github/skills/tune-a-recipe/SKILL.md` |

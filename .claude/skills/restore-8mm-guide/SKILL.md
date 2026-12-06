@@ -40,7 +40,7 @@ The phases are in [docs/journey.md](../../../docs/journey.md). Re-read it at the
 4. **A sample they like** (the user judges, you tune): a 30-second before/after, adjusted until it looks right.
    `restore-a-sample`, `tune-a-recipe`.
 5. **The full reel** (the PC, overnight): the approved recipe on the whole reel, checked by `run_report.py`.
-   `restore-full-reel`; anything breaks -> `fix-a-failed-run`.
+   `restore-full-reel`; anything breaks -> `fix-a-failed-run`. A link to watch anywhere -> `share-on-youtube`.
 6. **Graduation** (the user): they watch it on the TV and say it is good. Then: the next reel goes faster (phases 3-5).
 
 After each phase: update `my_reels/PROGRESS.md` (phases done, what they made and learned, what they want next).
@@ -56,4 +56,4 @@ After each phase: update `my_reels/PROGRESS.md` (phases done, what they made and
 ## Other skills you will hand over to
 
 `setup-my-computer` · `mentor` · `improve-this-guide`
-`get-a-good-scan` · `run-smoke-test` · `restore-a-sample` · `tune-a-recipe` · `restore-full-reel` · `fix-a-failed-run`
+`get-a-good-scan` · `run-smoke-test` · `restore-a-sample` · `tune-a-recipe` · `restore-full-reel` · `fix-a-failed-run` · `share-on-youtube`

@@ -5,6 +5,10 @@ They come from real sessions; most of them came from something going wrong.
 
 ## 2026-12-06
 
+- **Results travel as links, not files.** A finished reel is 5-10 GB: it never goes into git and it does not go by
+  mail. `share-on-youtube` puts it on the user's own channel (private by default, their decision, one-time sign-in
+  that works from a phone) and keeps `uploads.json` as the pointer from the local result to its video.
+  [share-on-youtube](../.claude/skills/share-on-youtube/SKILL.md)
 - **The judge is the AI in the chat, not a model behind a key.** Everyone who uses this guide runs it with an AI
   beside them that can look at pictures, so a tool that asked for an `ANTHROPIC_API_KEY` was asking the user to buy
   what they already have. `judge.py pair` now writes the sheets and the questions, the chat opens them and answers,

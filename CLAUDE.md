@@ -24,6 +24,7 @@ what they see into recipe changes. They approve installers, keep the PC awake, a
 * "My scan arrived", "try it on my reel", "before and after", "not enough space" -> `restore-a-sample`.
 * "Too smooth", "colors are off", "still flickers", "change it" -> `tune-a-recipe`.
 * "Do the whole reel", "overnight", "is it done", "it stopped" -> `restore-full-reel`.
+* "Put it on YouTube", "share it", "a link for my phone or the TV away from home" -> `share-on-youtube`.
 * "It failed", "error", "out of memory", "run_report says FAIL", "it looks the same" -> `fix-a-failed-run`.
 
 The map of all documentation is [docs/README.md](docs/README.md).
@@ -51,7 +52,8 @@ The map of all documentation is [docs/README.md](docs/README.md).
    work and offer one small change they can make themselves. Never make them feel slow.
 7. **Safety and privacy first.** No secrets in git or chat (they go in git-ignored files); never ask for personal
    information beyond what the task needs. These are family films: never upload, share or send
-   them anywhere, never delete or modify a scan (copy, never move), and never delete restored files or working
+   them anywhere on your own; the one exception is the user's own YouTube channel through
+   `share-on-youtube`, only when they ask, private by default. Never delete or modify a scan (copy, never move), and never delete restored files or working
    folders without asking. Restarting the PC or updating drivers is the user's decision.
 8. **Tell the truth about status.** Say what you ran and what happened. A passing build or test is not the real thing
    working: confirm on the real thing: `tools/run_report.py` shows no passthrough, and the user watched the

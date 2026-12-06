@@ -2,6 +2,9 @@
 env/
 # Environment-variable file (passwords, keys); never the virtualenv
 .env
+# OAuth client secrets and tokens (share-on-youtube), wherever they land
+client_secret*.json
+token.json
 __pycache__/
 *.pyc
 .pytest_cache/

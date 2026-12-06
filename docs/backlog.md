@@ -22,6 +22,16 @@
       denoise passed through on a stale FFMS2 index from a killed run (gotcha 11). Both fixed; the reel is re-stitched
       and the shot redone. **Still to do: watch it on the TV** (the maintainer's A/B of grain and edges).
 
+- [ ] **Share on YouTube** (built 2026-12-06, `tools/youtube_upload.py` + `share-on-youtube`): the user's own
+      channel, private by default, resumable, one-time sign-in that works from a remote phone, a pointer file per
+      upload. **Not yet run against YouTube**: it needs the maintainer's one-time OAuth client (console steps in the
+      skill). Open: whether Google still forces uploads from an unverified API project to private (its docs say
+      both, [reference](https://developers.google.com/youtube/v3/docs/videos/insert) against the
+      [overview](https://developers.google.com/youtube/v3/docs/videos)); private is enough for a remote A/B.
+- [ ] **A tidy command.** After a reel is finished and watched, 15 GB of per-shot segments stay in its work folder,
+      a 30-second sample leaves a 10 GB archival mkv, and experiments leave their intermediates: 44 GB cleared by
+      hand on 2026-12-06. `tools/tidy.py` should list what a finished run left and delete it on a yes.
+
 ## From the December 2026 technology review
 
 Full reasoning, confidence and the deciding experiment per item: [background/tech_review_2026-12.md](background/tech_review_2026-12.md).
