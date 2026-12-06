@@ -71,3 +71,42 @@ def test_same_seed_and_frame_index_reproduce_the_same_grain():
 def test_unknown_model_is_refused(tmp_path):
     with pytest.raises(ValueError):
         grain.run(tmp_path / "in.mkv", tmp_path / "out.mkv", {"strength": 7, "model": "sparkle"})
+
+
+def test_parallel_grain_is_identical_to_serial_grain(tmp_path):
+    """Frames are seeded by index, so the worker count must not change a single pixel."""
+    clip = ROOT / "assets" / "test_clip.mp4"
+    one = tmp_path / "one.mkv"
+    many = tmp_path / "many.mkv"
+    grain.run(clip, one, {"model": "film", "strength": 6, "workers": 1})
+    grain.run(clip, many, {"model": "film", "strength": 6, "workers": 3})
+    from orchestrator import ffio
+    a = list(ffio.read_frames(one))
+    b = list(ffio.read_frames(many))
+    assert len(a) == len(b) > 0
+    assert all(np.array_equal(x, y) for x, y in zip(a, b))
+
+
+def test_auto_workers_leave_cores_for_ffmpeg_and_cap_at_eight(monkeypatch):
+    monkeypatch.setattr(grain.os, "cpu_count", lambda: 20)
+    assert grain.workers_for("auto") == 8
+    monkeypatch.setattr(grain.os, "cpu_count", lambda: 4)
+    assert grain.workers_for("auto") == 2
+    monkeypatch.setattr(grain.os, "cpu_count", lambda: 2)
+    assert grain.workers_for("auto") == 1
+    assert grain.workers_for(0) == 1 and grain.workers_for(5) == 5
+
+
+def test_ordered_keeps_frame_order_with_a_bounded_lookahead():
+    class Done:
+        def __init__(self, v): self.v = v
+        def get(self): return self.v
+
+    class Pool:
+        def __init__(self): self.max_pending = 0; self.pending = 0
+        def apply_async(self, fn, args):
+            return Done(fn(*args))
+
+    pool = Pool()
+    out = list(grain._ordered(pool, lambda i: i * i, iter(range(50)), ahead=4))
+    assert out == [i * i for i in range(50)]

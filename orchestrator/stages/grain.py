@@ -12,7 +12,10 @@ plastic. A little grain put back makes it read as film again. Two models:
         noise field is low-passed (sigma scales with frame height);
       * mostly luma: chroma grain at a fraction of luma (default a third);
       * fresh every frame (never a static pattern), seeded per frame index so a
-        resumed run reproduces the same grain.
+        resumed run reproduces the same grain;
+      * frames are independent, so they are grained in parallel processes (param
+        "workers": "auto" = cores minus two, at most 8; 1 = in-process). The
+        output is identical whatever the worker count.
   model "noise"            the earlier flat model: FFmpeg `noise`, uniform over the
       whole tonal range, white in frequency. Kept for A/B and for old recipes.
 
@@ -22,7 +25,10 @@ tier 1 item 2). The deciding A/B is on the TV, not on a still.
 
 from __future__ import annotations
 
+import multiprocessing
+import os
 import subprocess
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -89,16 +95,48 @@ def add_film_grain(frame_bgr: np.ndarray, strength: float, size_px: float, chrom
     return cv2.cvtColor(np.clip(ycc, 0, 255).astype(np.uint8), cv2.COLOR_YCrCb2BGR)
 
 
+def _grain_task(args) -> np.ndarray:
+    """One frame, in whichever process: seeded by its index, so the result does not depend
+    on how many workers there are or on a resume."""
+    i, frame, strength, size_px, chroma, seed = args
+    rng = np.random.default_rng([seed, i])
+    return add_film_grain(frame, strength, size_px, chroma, rng)
+
+
+def workers_for(requested) -> int:
+    """How many processes: "auto" leaves two cores to ffmpeg and caps at 8 (the frame pipe
+    becomes the limit before that); an int is taken as is; 0 or 1 means in-process."""
+    if requested in (None, "auto", ""):
+        return max(1, min(8, (os.cpu_count() or 2) - 2))
+    return max(1, int(requested))
+
+
+def _ordered(pool, fn, items, ahead: int):
+    """pool.imap over a generator would read every frame into memory first (a long shot is
+    gigabytes); this keeps at most `ahead` frames in flight and yields them in order."""
+    pending = deque()
+    for item in items:
+        pending.append(pool.apply_async(fn, (item,)))
+        if len(pending) >= ahead:
+            yield pending.popleft().get()
+    while pending:
+        yield pending.popleft().get()
+
+
 def _run_film(src: Path, dst: Path, strength: float, size_px: float, chroma: float,
-              seed: int, log_path) -> Path:
+              seed: int, log_path, workers: int = 1) -> Path:
     info = ffio.probe(src)
 
-    def grained():
+    def tasks():
         for i, frame in enumerate(ffio.read_frames(src)):
-            rng = np.random.default_rng([seed, i])   # fresh per frame, reproducible on resume
-            yield add_film_grain(frame, strength, size_px, chroma, rng)
+            yield (i, frame, strength, size_px, chroma, seed)
 
-    return ffio.write_frames(grained(), dst, fps=info.fps_str, log_path=log_path)
+    if workers <= 1:
+        return ffio.write_frames((_grain_task(t) for t in tasks()), dst, fps=info.fps_str, log_path=log_path)
+    ctx = multiprocessing.get_context("spawn")
+    with ctx.Pool(workers) as pool:
+        frames = _ordered(pool, _grain_task, tasks(), ahead=workers * 2)
+        return ffio.write_frames(frames, dst, fps=info.fps_str, log_path=log_path)
 
 
 def _run_noise(src: Path, dst: Path, strength: int, log_path) -> Path:
@@ -135,4 +173,5 @@ def run(src: str | Path, dst: str | Path, params: dict | None = None,
                      size_px=float(params.get("size", 1.2)),      # blob sigma in px at 1080p
                      chroma=max(0.0, float(params.get("chroma", 0.33))),
                      seed=int(params.get("seed", 8)),
-                     log_path=log_path)
+                     log_path=log_path,
+                     workers=workers_for(params.get("workers", "auto")))

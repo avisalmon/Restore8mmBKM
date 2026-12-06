@@ -28,9 +28,10 @@
       skill). Open: whether Google still forces uploads from an unverified API project to private (its docs say
       both, [reference](https://developers.google.com/youtube/v3/docs/videos/insert) against the
       [overview](https://developers.google.com/youtube/v3/docs/videos)); private is enough for a remote A/B.
-- [ ] **A tidy command.** After a reel is finished and watched, 15 GB of per-shot segments stay in its work folder,
-      a 30-second sample leaves a 10 GB archival mkv, and experiments leave their intermediates: 44 GB cleared by
-      hand on 2026-12-06. `tools/tidy.py` should list what a finished run left and delete it on a yes.
+- [x] **A tidy command** (2026-12-06, `tools/tidy.py`): lists what a finished run left (work folders whose reel has
+      its outputs, archival mkvs with their mp4s beside them, experiment intermediates, empty logs) with sizes;
+      deletes only with `--yes`; never touches scans, mp4s, recipes or a run still going. 44 GB were cleared by
+      hand before it existed (15 GB of segments per finished reel, a 10 GB archival mkv per sample).
 
 ## From the December 2026 technology review
 
@@ -42,6 +43,8 @@ Tier 1 (visible, cheap, high confidence):
       A neighbour-frame fill was tried first and left a frozen strip. Recipes keep edges="wobble" until the TV A/B.
 - [ ] Border fill for the rare lurch frames (ProPainterX), only if the 5 percent slivers bother anyone.
 - [x] Film grain (done 2026-12-05 as `grain` model="film"); recipes keep model="noise" until the TV A/B picks.
+      Variant F (film 5, blob 1.0, finer) added 2026-12-06 after the judge found B's grain coarse on an old face;
+      the chat judge, blind, took F over B on wax, texture and overall (`my_reels/judge/grain_F_vs_B`).
 - [x] Per-shot gates (done 2026-12-05, `orchestrator/analyze.py`, YuNet; Max recipe gated).
 - [ ] Faces per track: built 2026-12-05 as `faces` mode="tracks" (`runners/keep/tracks.py`: YuNet tracks, a steady
       512 px window per face, KEEP per track with a short window, paste-back blended only where KEEP changed pixels,
@@ -92,7 +95,10 @@ Tier 2 (one experiment each):
 - [ ] FFmpeg 9.1, SVT-AV1 4.3, NVENC AV1 viewing tier, torch 2.15.
 
 Watch: TIGER, RGFVR, AlbumVSR, DVFace (faces); DART (monochrome reels); deflicker-fusion; FlashVSR tiny.
-- [ ] Grain stage speed: the film model costs about 0.16 s per 1080p frame on one CPU core (about 2 h per 16-minute
-      reel at 36 fps, GPU idle meanwhile). Parallelise frames across processes or move the field generation to the GPU.
+- [x] Grain stage speed (2026-12-06): frames are grained in parallel processes (`workers`: auto = cores minus two,
+      at most 8; the output is identical whatever the count, a test checks). Measured on a 261-frame 1080p shot:
+      0.125 s per frame with one process, 0.061 with four, 0.056 with eight, about 2.2x; past four workers the
+      frame pipe and the FFV1 writer are the limit. A 16-minute reel: about 33 minutes of grain instead of 74.
+      Still open: the GPU for the field, or threading the FFV1 writer.
 - [x] Resume overhead (done 2026-12-05, cached in the manifest): on a restart the pipeline recounted the master's frames with ffprobe (7 min for 16 minutes of
       FFV1) and reruns shot detection (6.5 min) before the first shot. Cache both in the manifest under the ingest hash.

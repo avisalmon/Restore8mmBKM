@@ -5,6 +5,12 @@ They come from real sessions; most of them came from something going wrong.
 
 ## 2026-12-06
 
+- **Independent frames go to independent processes, bounded.** The grain stage ran one frame at a time on one core
+  with the GPU idle; a pool of workers with at most a few frames in flight (never `imap` over a generator, which
+  would swallow a whole shot into memory) made it 2.2x faster with pixel-identical output, since each frame is
+  seeded by its index. [grain.py](../orchestrator/stages/grain.py)
+- **Say what a run leaves behind, and give the user one command to clear it.** `tools/tidy.py` lists the leftovers
+  with sizes and deletes only on `--yes`. [restore-full-reel](../.claude/skills/restore-full-reel/SKILL.md)
 - **Results travel as links, not files.** A finished reel is 5-10 GB: it never goes into git and it does not go by
   mail. `share-on-youtube` puts it on the user's own channel (private by default, their decision, one-time sign-in
   that works from a phone) and keeps `uploads.json` as the pointer from the local result to its video.

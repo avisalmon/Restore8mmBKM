@@ -50,5 +50,7 @@ over: it deletes the progress.
      re-encoding; otherwise offer to delete it (ask first).
 3. **Graduation** (phase 6): ask them to watch it on the TV (USB stick, or cast from the PC) and tell you how it looks.
    That is the real test. Record it in `my_reels/PROGRESS.md`.
-4. Offer to free the space: `my_reels\work\reel1__family\` can be deleted once they are happy (ask first). The scan
-   and the restored files stay.
+4. Offer to free the space once they are happy: `.\env\Scripts\python.exe tools\tidy.py` lists what the run left
+   (the work folder of a finished reel, an archival mkv that has its mp4s beside it, experiment intermediates) with
+   sizes and changes nothing; with `--yes` it deletes exactly that list. Ask first. The scan, the mp4s and the
+   recipe.json always stay.
