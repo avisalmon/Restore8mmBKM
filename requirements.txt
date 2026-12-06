@@ -8,4 +8,3 @@ colour-science==0.4.7
 scipy==1.18.0
 tqdm==4.68.2
 py7zr==1.1.0
-anthropic==2.15.0

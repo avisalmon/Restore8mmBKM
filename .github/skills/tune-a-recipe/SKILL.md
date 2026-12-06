@@ -44,19 +44,29 @@ pipeline looks in `my_reels\recipes\` first, so `--recipe family_warm` just work
 | "the fixed faces look waxy" | `faces.blend` (tracks mode) | 0.75 -> 0.6 (more of the real face); or `faces.min_face_frac` 0.08 -> 0.12 to leave small faces alone |
 | "dust specks remain", "dirt flashes" | `scratch.method` | `removedirt` -> `spotless` (motion-compensated); check moving areas for smearing |
 
-## When the eye is tired: ask the judge
+## When the eye is tired: you are the judge
 
-Two renders of the same cut can be compared by numbers and by a vision model, pairwise, before the user looks:
+Two renders of the same cut can be compared by numbers and by eye, pairwise, before the user looks. **The judge is
+you, the AI in this chat**: you can open pictures, so there is no key to buy and nothing is sent anywhere.
 
 ```powershell
 .\env\Scripts\python.exe tools\judge.py metrics A.mp4 B.mp4          # flicker, sharpness, halo, grain, shimmer, in seconds
 .\env\Scripts\python.exe tools\judge.py pair A.mp4 B.mp4 --out my_reels\judge\<name>
 ```
 
-`pair` writes contact sheets (same frame, 2x face and edge crops, an 8-frame strip) and, when an `ANTHROPIC_API_KEY`
-is set, asks a vision model one forced-choice question per artifact (wax, halos, shimmer, flicker, film texture,
-overall) with a one-line reason each; a pair costs a few cents. Without a key it stops at the sheets and says so.
-The judge ranks and explains; **the user decides**. Read its reasons out loud, then show the before/after.
+`pair` writes contact sheets (the same frame from both sides, 2x face and edge crops, an 8-frame strip) with the
+sides shuffled, and `questions.md`. Then:
+
+1. Open every sheet (the Read tool shows pictures) and answer the six forced-choice questions (wax, halos, shimmer,
+   flicker, film texture, overall) with A, B or same and one sentence saying what you saw. Answer only from the
+   pictures; "same" is a fine answer; a still sheet cannot show grain motion, so say so rather than guess.
+2. Write them as `answers.json` in the shown letters and record them:
+   `.\env\Scripts\python.exe tools\judge.py answer my_reels\judge\<name> --answers answers.json`
+   The record translates the letters back to the clips the user named and keeps your reasons.
+
+The judge ranks and explains; **the user decides**. Read your reasons out loud, then show the before/after. When the
+user answers the same questions on a pair, keep their answers in `my_reels/judge/calibration.json` and run
+`judge.py calibrate` now and then: a question where you and the user disagree is one you stop trusting yourself on.
 
 Each stage is explained, with pictures of what it fixes, in [docs/guide/](../../../docs/guide/) (10 chapters) and the
 long story of how the Family recipe was found is [docs/background/story.md](../../../docs/background/story.md).

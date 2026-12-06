@@ -5,6 +5,10 @@ They come from real sessions; most of them came from something going wrong.
 
 ## 2026-12-06
 
+- **The judge is the AI in the chat, not a model behind a key.** Everyone who uses this guide runs it with an AI
+  beside them that can look at pictures, so a tool that asked for an `ANTHROPIC_API_KEY` was asking the user to buy
+  what they already have. `judge.py pair` now writes the sheets and the questions, the chat opens them and answers,
+  `judge.py answer` records the verdict; no SDK, nothing sent anywhere. [tune-a-recipe](../.claude/skills/tune-a-recipe/SKILL.md)
 - **Every frame present and still 57 seconds short.** Per-shot mp4 segments inherit a slightly different frame rate
   and time base each (millisecond-rounded MKV timestamps), and the concat demuxer with stream copy does not rescale
   between them: the first full reel played 6 percent fast. Every mp4 is now written on one 90 kHz clock, older

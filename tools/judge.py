@@ -18,34 +18,36 @@ reliable at FORCED-CHOICE comparisons of matched, magnified crops. So the judge 
                They rank candidates and say what changed; they do not say what is better.
   2. pair      for two candidates of the same shot: a contact sheet per sampled frame (the
                same frame from each side, a 2x crop of the largest face, a 2x crop of the
-               busiest edge, and an 8-frame temporal strip so flicker shows as banding), and
-               one forced-choice question per artifact to a vision model, JSON out, with the
-               model's one-line reason next to each answer so a person can overrule it.
-               Sides are shuffled per pair and the mapping is recorded.
+               busiest edge, and an 8-frame temporal strip so flicker shows as banding), plus
+               questions.md: one forced-choice question per artifact. Sides are shuffled per
+               pair and the mapping is recorded, so the judge cannot know which is which.
+     answer    THE JUDGE IS THE AI IN THE CHAT. Everyone who uses this guide runs it with an AI
+               beside them that can look at pictures, so there is no key to buy and nothing
+               is sent anywhere. The chat opens the sheets, answers every question with A, B
+               or same and one sentence saying what it saw, and records that here; the record
+               translates the shuffled letters back to the caller's a/b and keeps the reasons
+               so a person can overrule each one.
   3. calibrate before the judge is trusted, a person answers the same questions on ~20 pairs;
                this compares the two and reports agreement per question. A question under
                about 75 percent agreement is dropped from the tuning loop.
 
 Usage (repo root, inside env):
   python tools/judge.py metrics A.mp4 [B.mp4 ...] [--json out.json]
-  python tools/judge.py pair A.mp4 B.mp4 --out my_reels/judge/<name> [--frames 3] [--no-model]
+  python tools/judge.py pair A.mp4 B.mp4 --out my_reels/judge/<name> [--frames 3]
+  python tools/judge.py answer my_reels/judge/<name> --answers answers.json   (or --json '{...}')
   python tools/judge.py calibrate my_reels/judge/calibration.json
 
-The vision model is Claude (model id claude-opus-5-5) through the official anthropic package,
-read from the ANTHROPIC_API_KEY environment variable. Without a key, `pair` still writes the
-sheets and the metrics and says so; nothing is sent anywhere. A pair costs a few cents.
+answers.json, in the SHOWN letters (what the sheets say, A or B), one entry per question:
+  {"wax": {"choice": "A", "reason": "..."}, "halo": {...}, ..., "overall": {...}}
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import json
-import os
 import random
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import cv2
@@ -55,8 +57,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "runners" / "keep"))
 
-MODEL = "claude-opus-5-5"
-SAMPLE_W = 640                 # metrics run at this width
+SAMPLE_W = 640                # metrics run at this width
 MAX_FRAMES = 240               # per clip, spread over its length
 
 QUESTIONS = {
@@ -302,55 +303,65 @@ def build_sheets(a: Path, b: Path, out: Path, n_sheets: int = 3) -> list[Path]:
     return sheets
 
 
-# ----------------------------------------------------------------------------- the model
+# ----------------------------------------------------------------------------- the judge
 
-def ask_model(sheets: list[Path], log=print) -> dict | None:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        log("no ANTHROPIC_API_KEY in the environment: sheets and metrics only, nothing was sent")
-        return None
-    try:
-        import anthropic
-    except ImportError:
-        log("the anthropic package is not installed: .\\env\\Scripts\\pip.exe install -r requirements.txt")
-        return None
-    content = []
-    for p in sheets:
-        data = base64.standard_b64encode(p.read_bytes()).decode()
-        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}})
-    questions = "\n".join(f"- {k}: {v}" for k, v in QUESTIONS.items())
-    content.append({"type": "text", "text": (
-        "These contact sheets compare two restorations, A and B, of the same 8mm home-movie shot. "
-        "Each sheet shows the same frame from both sides, 2x crops of the same spot, and a strip of "
-        "the same 8 consecutive frames from each side. Answer every question with A, B or same, and "
-        "one short sentence saying what you saw that decided it. If you cannot tell, say same.\n\n"
-        + questions)})
-    client = anthropic.Anthropic()
-    t0 = time.time()
-    try:
-        resp = client.beta.messages.create(
-            model=MODEL, max_tokens=4000,
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-            system=("You are a film restoration colourist judging two versions of the same shot. "
-                    "You prefer what looks like real people on real film over what looks processed. "
-                    "You answer only from what is visible in the pictures."),
-            messages=[{"role": "user", "content": content}],
-            output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
-        )
-    except anthropic.APIStatusError as e:
-        log(f"model call failed ({e.status_code}): {e.message}")
-        return None
-    except anthropic.APIConnectionError:
-        log("model call failed: no connection")
-        return None
-    if resp.stop_reason == "refusal":
-        log("the model declined to answer")
-        return None
-    text = next((b.text for b in resp.content if b.type == "text"), "")
-    verdict = json.loads(text)
-    u = resp.usage
-    verdict["_usage"] = {"input": u.input_tokens, "output": u.output_tokens, "seconds": round(time.time() - t0, 1),
-                         "model": resp.model}
-    return verdict
+def write_questions(out: Path, sheets: list[Path]) -> Path:
+    """questions.md: what the AI in the chat opens, looks at, and answers."""
+    lines = [
+        "# Judge this pair",
+        "",
+        "Two restorations of the same 8mm home-movie shot, shown as **A** and **B** (shuffled; the record",
+        "knows which is which, you do not). Open every sheet below. Each shows the same frame from both",
+        "sides, 2x crops of the same spot, and the same 8 consecutive frames from each side as a strip.",
+        "Answer every question with A, B or same, and one short sentence saying what you saw that decided",
+        "it. If you cannot tell, say same. Answer only from what is visible in the pictures; prefer what",
+        "looks like real people on real film over what looks processed.",
+        "",
+        "Sheets:",
+        *[f"- {s}" for s in sheets],
+        "",
+        "Questions:",
+        *[f"- **{k}**: {v}" for k, v in QUESTIONS.items()],
+        "",
+        "Record the answers (in the shown letters) with:",
+        "",
+        f"    python tools/judge.py answer {out} --answers answers.json",
+        "",
+        'answers.json: {"wax": {"choice": "A", "reason": "..."}, ... one entry per question ...}',
+    ]
+    q = out / "questions.md"
+    q.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return q
+
+
+def validate_answers(answers: dict) -> list[str]:
+    """Every question answered, every choice one of A/B/same, every reason a non-empty sentence."""
+    problems = []
+    for q in QUESTIONS:
+        a = answers.get(q)
+        if not isinstance(a, dict):
+            problems.append(f"{q}: missing")
+            continue
+        if a.get("choice") not in ("A", "B", "same"):
+            problems.append(f"{q}: choice must be A, B or same, got {a.get('choice')!r}")
+        if not str(a.get("reason", "")).strip():
+            problems.append(f"{q}: a reason is required")
+    extra = set(answers) - set(QUESTIONS)
+    if extra:
+        problems.append(f"unknown questions: {sorted(extra)}")
+    return problems
+
+
+def record_answers(out: Path, answers: dict, judge: str = "chat") -> dict:
+    """Translate the shown letters back to the caller's a/b and store them in pair.json."""
+    rec_path = out / "pair.json"
+    rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    swapped = rec["shown_as_A"] == rec["b"] and rec["a"] != rec["b"]
+    back = {"A": "b" if swapped else "a", "B": "a" if swapped else "b", "same": "same"}
+    rec["judge"] = {q: {"winner": back[answers[q]["choice"]], "reason": answers[q]["reason"]} for q in QUESTIONS}
+    rec["judge"]["_by"] = judge
+    rec_path.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    return rec
 
 
 # ----------------------------------------------------------------------------- commands
@@ -370,7 +381,7 @@ def cmd_pair(args) -> int:
     rng = random.Random(args.seed)
     swapped = rng.random() < 0.5                       # which clip is shown as "A"
     shown_a, shown_b = (b, a) if swapped else (a, b)
-    print(f"metrics ...")
+    print("metrics ...")
     metrics = {"a": clip_metrics(a), "b": clip_metrics(b)}
     print_table([metrics["a"], metrics["b"]])
     print(f"sheets ... (shown as A: {shown_a.name}, as B: {shown_b.name})")
@@ -378,22 +389,31 @@ def cmd_pair(args) -> int:
     for s in sheets:
         print("  ", s)
     record = {"a": str(a), "b": str(b), "shown_as_A": str(shown_a), "shown_as_B": str(shown_b),
-              "sheets": [str(s) for s in sheets], "metrics": metrics, "model": None}
-    if not args.no_model and sheets:
-        verdict = ask_model(sheets)
-        if verdict:
-            # translate the shown letters back to the caller's a/b
-            back = {"A": "b" if swapped else "a", "B": "a" if swapped else "b", "same": "same"}
-            record["model"] = {q: {"winner": back[v["choice"]], "reason": v["reason"]}
-                               for q, v in verdict.items() if q in QUESTIONS}
-            record["model"]["_usage"] = verdict.get("_usage")
-            print("\nverdict (winner is the clip you passed as a or b):")
-            for q in QUESTIONS:
-                r = record["model"][q]
-                print(f"  {q:8s} {r['winner']:5s} {r['reason']}")
-            print(f"  usage: {record['model']['_usage']}")
+              "sheets": [str(s) for s in sheets], "metrics": metrics, "judge": None}
     (out / "pair.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+    q = write_questions(out, sheets)
     print(f"\nrecord: {out / 'pair.json'}")
+    print(f"now the judge: open the sheets, answer {q}, then  python tools/judge.py answer {out} --answers <file>")
+    return 0
+
+
+def cmd_answer(args) -> int:
+    out = Path(args.out)
+    if args.answers:
+        answers = json.loads(Path(args.answers).read_text(encoding="utf-8"))
+    else:
+        answers = json.loads(args.json)
+    problems = validate_answers(answers)
+    if problems:
+        for p in problems:
+            print("  ", p)
+        return 2
+    rec = record_answers(out, answers, args.by)
+    print("verdict (winner is the clip you passed as a or b):")
+    for q in QUESTIONS:
+        r = rec["judge"][q]
+        print(f"  {q:8s} {r['winner']:5s} {r['reason']}")
+    print(f"record: {out / 'pair.json'}")
     return 0
 
 
@@ -403,12 +423,13 @@ def cmd_calibrate(args) -> int:
     agree = {q: [0, 0] for q in QUESTIONS}
     for item in data:
         rec = json.loads((Path(item["pair"]) / "pair.json").read_text(encoding="utf-8"))
-        if not rec.get("model"):
+        judged = rec.get("judge") or rec.get("model")
+        if not judged:
             continue
         for q, h in item.get("human", {}).items():
             if q in agree:
                 agree[q][1] += 1
-                agree[q][0] += rec["model"][q]["winner"] == h
+                agree[q][0] += judged[q]["winner"] == h
     print(f"{'question':10s} {'agree':>6s} {'of':>4s}  verdict")
     for q, (ok, n) in agree.items():
         pct = 100 * ok / n if n else 0
@@ -422,11 +443,14 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("metrics"); m.add_argument("clips", nargs="+"); m.add_argument("--json")
     p = sub.add_parser("pair"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--out", required=True)
-    p.add_argument("--frames", type=int, default=3); p.add_argument("--no-model", action="store_true")
-    p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--frames", type=int, default=3); p.add_argument("--seed", type=int, default=None)
+    w = sub.add_parser("answer"); w.add_argument("out")
+    g = w.add_mutually_exclusive_group(required=True); g.add_argument("--answers"); g.add_argument("--json")
+    w.add_argument("--by", default="chat", help="who judged: chat (the AI in the chat) or a person's name")
     c = sub.add_parser("calibrate"); c.add_argument("pairs")
     args = ap.parse_args()
-    return {"metrics": cmd_metrics, "pair": cmd_pair, "calibrate": cmd_calibrate}[args.cmd](args)
+    return {"metrics": cmd_metrics, "pair": cmd_pair, "answer": cmd_answer,
+            "calibrate": cmd_calibrate}[args.cmd](args)
 
 
 if __name__ == "__main__":

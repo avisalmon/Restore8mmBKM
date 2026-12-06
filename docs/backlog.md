@@ -67,11 +67,17 @@ Tier 2 (one experiment each):
       a brown hall), which a prior must not flatten. Worth having for reels with lawns and dresses; not a default.
       Still open: a reference FRAME the user picks ("grade to this one"), and a learned LUT on top.
 - [ ] BasicVSR++ via vsbasicvsrpp for shimmer-free upscale.
-- [ ] The automatic judge: first version built 2026-12-05 as `tools/judge.py` (`metrics`: flicker, sharpness, halo,
-      grain, shimmer, consecutive-frame SSIM, saturation; `pair`: contact sheets plus six forced-choice questions to a
-      vision model, sides shuffled, JSON with reasons; `calibrate`: agreement with a person's answers). On the grain
-      A/B the numbers already separate the variants (sharpness 263 -> 312, shimmer 0.117 -> 0.075). **Still to do:**
-      the first model run (needs an `ANTHROPIC_API_KEY`), the 20-pair calibration, then the tuning loop over a grid.
+- [ ] The judge: built 2026-12-05 as `tools/judge.py` (`metrics`: flicker, sharpness, halo, grain, shimmer,
+      consecutive-frame SSIM, saturation; `pair`: contact sheets with the sides shuffled plus six forced-choice
+      questions; `answer`: the verdict, translated back to the named clips, with a reason each; `calibrate`:
+      agreement with a person's answers). **The judge is the AI in the chat** (decided 2026-12-06): every user of
+      this guide already has one beside them that can look at pictures, so there is no API key and no SDK; the first
+      version called a vision model through a key and was replaced the same day. On the grain A/B the numbers
+      separate the variants (sharpness 263 -> 312, shimmer 0.117 -> 0.075). **First two verdicts (2026-12-06, the chat
+      as judge, sides blind):** grain, film 7 / 1.2 over no grain on wax, texture and overall (halo, shimmer, flicker:
+      same; caution: at 2x the grain on an old face reads as noise, a touch finer may please more); faces, tracks over
+      whole on wax and overall (every face restored, the people still themselves; the rest: same). **Still to do:**
+      the 20-pair calibration against the maintainer's answers, then the tuning loop over a grid.
 - [ ] TensorRT for RIFE and Real-ESRGAN inside the runners.
 - [ ] FFmpeg 9.1, SVT-AV1 4.3, NVENC AV1 viewing tier, torch 2.15.
 
