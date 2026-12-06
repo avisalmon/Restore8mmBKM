@@ -29,6 +29,7 @@ import multiprocessing
 import os
 import subprocess
 from collections import deque
+from itertools import chain
 from pathlib import Path
 
 import cv2
@@ -104,39 +105,86 @@ def _grain_task(args) -> np.ndarray:
 
 
 def workers_for(requested) -> int:
-    """How many processes: "auto" leaves two cores to ffmpeg and caps at 8 (the frame pipe
-    becomes the limit before that); an int is taken as is; 0 or 1 means in-process."""
+    """How many processes: "auto" leaves two cores to ffmpeg and caps at 8; an int is taken
+    as is; 0 or 1 means in-process."""
     if requested in (None, "auto", ""):
         return max(1, min(8, (os.cpu_count() or 2) - 2))
     return max(1, int(requested))
 
 
-def _ordered(pool, fn, items, ahead: int):
-    """pool.imap over a generator would read every frame into memory first (a long shot is
-    gigabytes); this keeps at most `ahead` frames in flight and yields them in order."""
-    pending = deque()
-    for item in items:
-        pending.append(pool.apply_async(fn, (item,)))
-        if len(pending) >= ahead:
-            yield pending.popleft().get()
-    while pending:
-        yield pending.popleft().get()
+# Frames travel to the workers through one shared-memory block of a few slots, not through
+# pickles (a 1080p frame is 6 MB each way). Measured on a 20-thread laptop CPU, 261 frames of
+# 1080p: 0.125 s per frame in-process, 0.053 with four workers, 0.046 with eight; one frame
+# costs 0.11 s of numpy and OpenCV whatever the thread count, so eight workers in parallel are
+# memory-bound, not pipe-bound. The pool starts per shot (about 1 s), which a 260-shot reel
+# pays as a few minutes against hours saved.
+_SLOTS: np.ndarray | None = None
+_SEG = None
+
+
+def _attach(name: str, shape: tuple[int, ...]) -> None:
+    global _SLOTS, _SEG
+    from multiprocessing import shared_memory
+    cv2.setNumThreads(1)          # one core per worker; OpenCV's own threads would fight each other
+    _SEG = shared_memory.SharedMemory(name=name)
+    _SLOTS = np.ndarray(shape, dtype=np.uint8, buffer=_SEG.buf)
+
+
+def _grain_slot(args) -> int:
+    k, i, strength, size_px, chroma, seed = args
+    rng = np.random.default_rng([seed, i])
+    _SLOTS[k] = add_film_grain(_SLOTS[k], strength, size_px, chroma, rng)
+    return k
 
 
 def _run_film(src: Path, dst: Path, strength: float, size_px: float, chroma: float,
               seed: int, log_path, workers: int = 1) -> Path:
     info = ffio.probe(src)
-
-    def tasks():
-        for i, frame in enumerate(ffio.read_frames(src)):
-            yield (i, frame, strength, size_px, chroma, seed)
+    reader = ffio.read_frames(src)
+    params = (strength, size_px, chroma, seed)
 
     if workers <= 1:
-        return ffio.write_frames((_grain_task(t) for t in tasks()), dst, fps=info.fps_str, log_path=log_path)
-    ctx = multiprocessing.get_context("spawn")
-    with ctx.Pool(workers) as pool:
-        frames = _ordered(pool, _grain_task, tasks(), ahead=workers * 2)
+        frames = (_grain_task((i, f, *params)) for i, f in enumerate(reader))
         return ffio.write_frames(frames, dst, fps=info.fps_str, log_path=log_path)
+
+    first = next(reader, None)
+    if first is None:
+        raise RuntimeError(f"grain: no frames in {src}")
+    h, w = first.shape[:2]
+    n_slots = workers * 2
+    from multiprocessing import shared_memory
+    seg = shared_memory.SharedMemory(create=True, size=n_slots * h * w * 3)
+    slots = np.ndarray((n_slots, h, w, 3), dtype=np.uint8, buffer=seg.buf)
+    ctx = multiprocessing.get_context("spawn")
+    pool = ctx.Pool(workers, initializer=_attach, initargs=(seg.name, slots.shape))
+
+    def grained():
+        # at most n_slots frames in flight; a slot is reused only after its frame was written
+        free, pending = deque(range(n_slots)), deque()
+        for i, frame in enumerate(chain([first], reader)):
+            if not free:
+                k = pending.popleft().get()
+                yield slots[k]
+                free.append(k)
+            k = free.popleft()
+            slots[k] = frame
+            pending.append(pool.apply_async(_grain_slot, ((k, i, *params),)))
+        while pending:
+            k = pending.popleft().get()
+            yield slots[k]
+            free.append(k)
+
+    try:
+        return ffio.write_frames(grained(), dst, fps=info.fps_str, log_path=log_path)
+    finally:
+        pool.close()
+        pool.join()
+        del slots
+        seg.close()
+        try:
+            seg.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def _run_noise(src: Path, dst: Path, strength: int, log_path) -> Path:

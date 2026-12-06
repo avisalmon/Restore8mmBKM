@@ -95,18 +95,3 @@ def test_auto_workers_leave_cores_for_ffmpeg_and_cap_at_eight(monkeypatch):
     monkeypatch.setattr(grain.os, "cpu_count", lambda: 2)
     assert grain.workers_for("auto") == 1
     assert grain.workers_for(0) == 1 and grain.workers_for(5) == 5
-
-
-def test_ordered_keeps_frame_order_with_a_bounded_lookahead():
-    class Done:
-        def __init__(self, v): self.v = v
-        def get(self): return self.v
-
-    class Pool:
-        def __init__(self): self.max_pending = 0; self.pending = 0
-        def apply_async(self, fn, args):
-            return Done(fn(*args))
-
-    pool = Pool()
-    out = list(grain._ordered(pool, lambda i: i * i, iter(range(50)), ahead=4))
-    assert out == [i * i for i in range(50)]

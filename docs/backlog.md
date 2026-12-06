@@ -97,8 +97,9 @@ Tier 2 (one experiment each):
 Watch: TIGER, RGFVR, AlbumVSR, DVFace (faces); DART (monochrome reels); deflicker-fusion; FlashVSR tiny.
 - [x] Grain stage speed (2026-12-06): frames are grained in parallel processes (`workers`: auto = cores minus two,
       at most 8; the output is identical whatever the count, a test checks). Measured on a 261-frame 1080p shot:
-      0.125 s per frame with one process, 0.061 with four, 0.056 with eight, about 2.2x; past four workers the
-      frame pipe and the FFV1 writer are the limit. A 16-minute reel: about 33 minutes of grain instead of 74.
-      Still open: the GPU for the field, or threading the FFV1 writer.
+      0.125 s per frame in-process, 0.053 with four workers, 0.046 with eight (frames in shared memory, not
+      pickles), about 2.7x. The writer (0.012) and the decoder (0.008) are not the limit: one frame costs 0.11 s of
+      numpy and OpenCV whatever the thread count, and eight at once are memory-bound. A 16-minute reel: about
+      27 minutes of grain instead of 74. Still open: the field on the GPU (the only way past this on a laptop).
 - [x] Resume overhead (done 2026-12-05, cached in the manifest): on a restart the pipeline recounted the master's frames with ffprobe (7 min for 16 minutes of
       FFV1) and reruns shot detection (6.5 min) before the first shot. Cache both in the manifest under the ingest hash.
