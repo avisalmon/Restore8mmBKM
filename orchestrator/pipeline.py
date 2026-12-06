@@ -565,7 +565,7 @@ def run(input_path: Path, recipe: dict, reset: bool, skip_doctor: bool,
         # No lossless reassembled master and no FFV1 archival tier are ever written
         # (each would be hundreds of GB for a 16-minute 1080p reel).
         enc_h = state.params_hash({"_segments": [str(p) for p in segment_tiers["viewing"]],
-                                   "_mode": "concat-copy"})
+                                   "_mode": "concat-copy-v2"})
         if m.is_valid(REEL, "encode", enc_h) and not upstream_ran:
             log("encode: cached")
             outputs = m.cell(REEL, "encode").get("outputs", {})

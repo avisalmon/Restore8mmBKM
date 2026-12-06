@@ -14,11 +14,12 @@ description: >
 
 * The recipe was approved on a sample (`restore-a-sample`). If not, do that first: hours on an unapproved look waste a
   night.
-* `scripts\doctor.py` -> no FAIL. Free space about **100 GB** for a 15-minute reel (an estimate; the doctor warns below it). Sleep while plugged in
+* `scripts\doctor.py` -> no FAIL. Free space about **50 GB** for a 15-minute reel (measured: 24 GB of working files at
+  the peak plus 11 GB of finished mp4s for 16.5 minutes under `--clean`; the doctor warns below 50). Sleep while plugged in
   must be **never** (doctor checks it). If it is not, ask the user, then
   `powercfg /change standby-timeout-ac 0`. A laptop stays plugged in.
-* Estimate time from the table in `restore-a-sample` (Family: about 35 min per film minute) and tell them, e.g. "about
-  9 hours for 15 minutes of film; leave the PC on, plugged in, and do not run games or video editing on it meanwhile (the GPU is busy)".
+* Estimate time from the table in `restore-a-sample` (Family: about 40 min per film minute) and tell them, e.g. "about
+  10 hours for 15 minutes of film; leave the PC on, plugged in, and do not run games or video editing on it meanwhile (the GPU is busy)".
 
 ## Start it so it survives
 

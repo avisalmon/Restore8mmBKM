@@ -8,13 +8,19 @@
       the `winget` installs of Python, Git, Gyan.FFmpeg 9.0.2 and AviSynth+ 3.7.5 on a PC that has none of them.
 - [ ] **FFmpeg 9.0.2 (Gyan full)** is the pinned install, but the pipeline was validated with a June 2026 nightly
       full build. Run the smoke test and a sample with 9.0.2.
-- [ ] **Disk space per reel** (the "about 100 GB for 15 minutes" figure) is an estimate. Measure the peak size of
-      `my_reels/work/` during a full reel with and without `--clean`.
-- [ ] **Time per film minute** for Faithful and Vivid is estimated. Measured: Family (a full reel, about 9 hours for
-      16.5 minutes, and a 30-second sample, 25 minutes) and Max (3 seconds, 18 minutes: about 6 hours per film minute).
+- [x] **Disk space per reel** under `--clean`, measured 2026-12-06 on a 16.5-minute 1080p reel (sampled every 5
+      minutes): the working folder peaked at 24 GB (36 GB for a moment at the start while the previous run's leftovers
+      were folded), the finished viewing and sharing mp4s took 11 GB. The docs and the doctor now say 50 GB.
+      Still open: the peak **without** `--clean` (expected to be hundreds of GB; never run it on a long reel).
+- [ ] **Time per film minute** for Faithful and Vivid is estimated. Measured: Family (a full reel of 261 shots, 11 hours
+      for 16.5 minutes, about 40 minutes per film minute, with light other work on the PC part of the time; a 30-second
+      sample, 25 minutes) and Max (3 seconds, 18 minutes: about 6 hours per film minute).
 - [ ] **Other GPUs**: only an 8 GB RTX 4060 Laptop is tested. A 12-16 GB card should simply be faster; a 6 GB card
       is refused by the doctor and untested.
-- [ ] **Full reel run from this repo** (not only from the workshop repo it came from), end to end, then watched.
+- [x] **Full reel run from this repo**, end to end (2026-12-06, run #4 of the family reel). It found two bugs the
+      sample could not: the stitch of per-shot segments lost 57 seconds of running time (gotcha 10), and one shot's
+      denoise passed through on a stale FFMS2 index from a killed run (gotcha 11). Both fixed; the reel is re-stitched
+      and the shot redone. **Still to do: watch it on the TV** (the maintainer's A/B of grain and edges).
 
 ## From the December 2026 technology review
 

@@ -177,6 +177,11 @@ def main() -> int:
     avs = dst.parent / f"_{args.stage}.avs"
     idx = dst.parent / f"_{args.stage}.ffindex"
     try:
+        # A run killed mid-shot leaves the previous index behind; the source has since been
+        # rebuilt, so FFMS2 refuses it ("index does not match") and the shot would pass through.
+        if idx.exists():
+            idx.unlink()
+            log_line(log, "stale ffindex removed")
         avs.write_text(avs_header(src, idx) + script_body, encoding="ascii")
         log_line(log, f"{args.stage}: {src.name} -> avs -> ffv1")
         rc = subprocess.run(

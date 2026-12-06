@@ -111,30 +111,72 @@ def encode_all(master: str | Path, out_dir: str | Path, stem: str,
     # 2) Viewing — AV1 10-bit (SVT-AV1 preferred; libaom-av1 fallback)
     viewing = out_dir / f"{stem}.viewing.mp4"
     cmd, used = _av1_view_cmd(in_args, viewing, p)
-    _run(cmd, log_dir / "encode_viewing.log")
+    _run(_timescaled(cmd), log_dir / "encode_viewing.log")
     outputs["viewing"] = str(viewing)
     outputs["_viewing_encoder"] = used
 
     # 3) Sharing — x264 10-bit, faststart
     sharing = out_dir / f"{stem}.sharing.mp4"
-    _run([FFMPEG, "-y", "-v", "error", *in_args,
-          "-c:v", "libx264", "-preset", "slow",
-          "-crf", str(p["x264_crf"]),
-          "-pix_fmt", "yuv420p10le",
-          "-movflags", "+faststart", str(sharing)],
+    _run(_timescaled([FFMPEG, "-y", "-v", "error", *in_args,
+                      "-c:v", "libx264", "-preset", "slow",
+                      "-crf", str(p["x264_crf"]),
+                      "-pix_fmt", "yuv420p10le",
+                      "-movflags", "+faststart", str(sharing)]),
          log_dir / "encode_sharing.log")
     outputs["sharing"] = str(sharing)
 
     # 4) Preview — NVENC AV1 (optional, only if hardware/driver supports it)
     if p.get("make_preview") and _has_encoder("av1_nvenc"):
         preview = out_dir / f"{stem}.preview.mp4"
-        _run([FFMPEG, "-y", "-v", "error", *in_args,
-              "-c:v", "av1_nvenc", "-preset", "p4", "-cq", "30",
-              "-movflags", "+faststart", str(preview)],
+        _run(_timescaled([FFMPEG, "-y", "-v", "error", *in_args,
+                          "-c:v", "av1_nvenc", "-preset", "p4", "-cq", "30",
+                          "-movflags", "+faststart", str(preview)]),
              log_dir / "encode_preview.log")
         outputs["preview"] = str(preview)
 
     return outputs
+
+
+# Every mp4 this module writes uses one clock. A per-shot segment inherits its frame
+# rate from an FFV1/MKV whose timestamps are rounded to milliseconds, so ffmpeg guesses
+# a slightly different rate (29991/833, 22751/632, ...) and time base for every shot;
+# the concat demuxer with stream copy does not rescale between them, and a 16-minute
+# reel came out 57 seconds short (playing 6 percent fast). 90 kHz is the MPEG clock:
+# 18, 24, 36 and 48 fps all divide it exactly.
+TIMESCALE = 90000
+
+
+def _timescaled(cmd: list[str]) -> list[str]:
+    """Insert `-video_track_timescale TIMESCALE` before the output path of an mp4 command."""
+    if not str(cmd[-1]).lower().endswith(".mp4"):
+        return cmd
+    return cmd[:-1] + ["-video_track_timescale", str(TIMESCALE), cmd[-1]]
+
+
+def _time_base(path: Path) -> str:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                          "-show_entries", "stream=time_base", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout
+    return out.strip()
+
+
+def _same_clock(files: list[Path], work_dir: Path, log_dir: Path) -> list[Path]:
+    """Return the segments with every one on TIMESCALE; those on another clock are remuxed
+    (stream copy, seconds per gigabyte) into work_dir first. Segments written by this
+    module after December 2026 already are, so this only touches older runs."""
+    want = f"1/{TIMESCALE}"
+    out: list[Path] = []
+    for f in files:
+        f = Path(f)
+        if _time_base(f) == want:
+            out.append(f)
+            continue
+        work_dir.mkdir(parents=True, exist_ok=True)
+        fixed = work_dir / f"{f.parent.name}__{f.name}"
+        _run([FFMPEG, "-y", "-v", "error", "-i", str(f), "-c", "copy",
+              "-video_track_timescale", str(TIMESCALE), str(fixed)], log_dir / "concat_remux.log")
+        out.append(fixed)
+    return out
 
 
 def concat_segments(segments: dict[str, list[Path]], out_dir: str | Path, stem: str,
@@ -152,10 +194,18 @@ def concat_segments(segments: dict[str, list[Path]], out_dir: str | Path, stem: 
     for tier, files in segments.items():
         if not files:
             continue
+        # Stream copy keeps each segment's own time base, and the concat demuxer does not
+        # rescale between different ones: the joined reel came out short. Put every
+        # segment on one clock first (see TIMESCALE), then join on that clock.
+        remux_dir = log_dir / f"_concat_{tier}_remux"
+        files = _same_clock([Path(f) for f in files], remux_dir, log_dir)
         lst = log_dir / f"_concat_{tier}.txt"
         lst.write_text("".join(f"file '{Path(f).resolve().as_posix()}'\n" for f in files), encoding="utf-8")
         dst = out_dir / f"{stem}.{tier}.mp4"
         _run([FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
-              "-c", "copy", "-movflags", "+faststart", str(dst)], log_dir / f"concat_{tier}.log")
+              "-c", "copy", "-video_track_timescale", str(TIMESCALE),
+              "-movflags", "+faststart", str(dst)], log_dir / f"concat_{tier}.log")
+        if remux_dir.exists():
+            shutil.rmtree(remux_dir, ignore_errors=True)
         outputs[tier] = str(dst)
     return outputs

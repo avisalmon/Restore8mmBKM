@@ -10,15 +10,15 @@ description: >
 
 # Restore a sample
 
-Never start with a whole reel: a 15-minute reel takes about 9 hours. A 30-second sample takes about 25 minutes and
+Never start with a whole reel: a 15-minute reel takes about 10 hours. A 30-second sample takes about 25 minutes and
 shows the look. Tell them the time before starting, and that they can leave and come back. The user judges; you run everything.
 
 ## 1. Bring the scan in
 
 * Ask where the file is (Downloads, a USB drive, a lab link). Copy it yourself into `my_reels\scans\` (create the folder the first
   time: `New-Item -ItemType Directory -Force my_reels\scans`) with a short name without spaces, e.g. `reel1.mp4`. **Copy, never move**: the scan is the original and stays untouched.
-* Disk space: plan on about **100 GB free** for a 15-minute 1080p reel while it works (the working files are
-  lossless; this figure is an estimate, not yet measured, see docs/backlog.md). Check with `scripts\doctor.py`. Not enough? Ask before deleting anything. To use another drive,
+* Disk space: plan on about **50 GB free** for a 15-minute 1080p reel (measured on a 16.5-minute reel under
+  `--clean`: the working folder peaked at 24 GB, the finished mp4s are 11 GB). Check with `scripts\doctor.py`. Not enough? Ask before deleting anything. To use another drive,
   write its folder in `my_reels\location.txt` (one line, e.g. `E:\8mm`), then move the `scans` folder there. Every tool
   reads the location from there (`orchestrator/paths.py`).
 * Check the scan quickly with `get-a-good-scan` (resolution, frame rate, duplicates). Mention limits honestly.
@@ -44,12 +44,13 @@ Invoke-Item my_reels\restored\reel1\_before_after_family.mp4
 | Recipe | In plain words | Time per film minute (RTX 4060 8 GB) |
 |---|---|---|
 | `faithful` | gentle: how it looked when new, grain kept | a little less than Family (not measured) |
-| `family` | the default: steady, clean, natural warm color, 2x smoother motion | about 35 min (measured) |
+| `family` | the default: steady, clean, natural warm color, 2x smoother motion | about 40 min (measured on a full reel) |
 | `vivid` | cleaner and punchier color and sharpness; less "film" | about the same as Family (not measured) |
 | `max` | Family plus AI upscale and face restoration; can look waxy | about 6 hours (measured on 3 seconds): a full reel takes days; sample it on 5-10 seconds only |
 
 Measured on an RTX 4060 Laptop (8 GB): a 30-second Family sample took 25 minutes (18 for the shots, 6 for the final
-encodes), and a 16.5-minute reel about 9 hours; 3 seconds of Max took 18 minutes. Say the others are estimates. A faster GPU is faster.
+encodes), and a 16.5-minute reel of 261 shots 11 hours under `--clean` (about 40 minutes per film minute, with the
+PC also doing light work part of the time); 3 seconds of Max took 18 minutes. Say the others are estimates. A faster GPU is faster.
 
 ## 4. Let them judge
 

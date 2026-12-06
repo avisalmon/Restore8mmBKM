@@ -3,6 +3,20 @@
 The short version of every lesson added to this guide, newest first. Each line points to where the full rule lives.
 They come from real sessions; most of them came from something going wrong.
 
+## 2026-12-06
+
+- **Every frame present and still 57 seconds short.** Per-shot mp4 segments inherit a slightly different frame rate
+  and time base each (millisecond-rounded MKV timestamps), and the concat demuxer with stream copy does not rescale
+  between them: the first full reel played 6 percent fast. Every mp4 is now written on one 90 kHz clock, older
+  segments are remuxed onto it before the join, and `run_report.py` compares the output's running time with the
+  master's. A check of "all frames there" is not a check of "plays right". [gotchas.md](gotchas.md) #10
+- **A killed run leaves things behind that the next run trips on.** The AviSynth runner's FFMS2 index survived a
+  killed run; the next run rebuilt the shot's input, the index no longer matched, and the stage passed the shot
+  through. Runners now clear their own leftovers before they start. [gotchas.md](gotchas.md) #11
+- **The first full run from a repo always finds what the sample cannot.** Two bugs above, both invisible on a
+  30-second sample; plus the measured figures (11 hours, 24 GB peak, 11 GB of output for 16.5 minutes) that replaced
+  three estimates in the docs, the skills and the doctor. [backlog.md](backlog.md)
+
 ## 2026-12-05 (evening)
 
 - **Measure the problem before building the fix, on the reel itself.** A dust census of every scan on this PC

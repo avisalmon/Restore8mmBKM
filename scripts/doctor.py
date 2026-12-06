@@ -24,7 +24,7 @@ PACKAGES = ["numpy", "opencv-python", "scenedetect", "colour-science", "scipy", 
 sys.path.insert(0, str(ROOT))
 MIN_VRAM_GB = 8
 MIN_DRIVER = 570
-FREE_GB_PER_REEL = 100
+FREE_GB_PER_REEL = 50   # measured 2026-12-06: 24 GB of working files at the peak + 11 GB of mp4s for 16.5 minutes under --clean
 
 results = []
 

@@ -43,7 +43,7 @@ What each line means:
   ([Legacybox help](https://help.legacybox.com/en-US/how-do-you-convert-film-what-is-the-quality-476994)).
 - **Resolution**: 1080p is the useful minimum. 8mm frames are tiny, so 2K is a real step up; 4K helps less but costs
   only a little more at some labs. Note for this repo: restoration time grows with the pixel count, so a 4K scan takes
-  several times longer to restore than 1080p (a 1080p reel already takes about 9 hours on an 8 GB laptop GPU). A good
+  several times longer to restore than 1080p (a 1080p reel already takes about 10 hours on an 8 GB laptop GPU). A good
   plan is a 2K or 4K master for keeping, plus a 1080p ProRes copy to restore. Regular 8 tops out lower than Super 8 on some scanners (Chicago Film Archives lists
   3.3K as its maximum for Regular 8, [price list](https://chicagofilmarchives.org/services/film-transfers)).
 - **Overscan**: the scanner shows a bit beyond the picture, so nothing is cut off. Professional labs offer "overscan, full format, framed or matted"

@@ -3,7 +3,7 @@
 ### Bring your 8mm family films back to life
 
 <!-- last-updated:start -->
-**Last updated 5 December 2026** · 7 new lessons · [See what's new](docs/lessons_log.md)
+**Last updated 6 December 2026** · 3 new lessons · [See what's new](docs/lessons_log.md)
 <!-- last-updated:end -->
 
 **Start page: https://avisalmon.github.io/Restore8mmBKM/**
@@ -72,12 +72,16 @@ Verified on 5 December 2026, on one PC (Windows 11, RTX 4060 Laptop 8 GB, Python
   before/after looks right.
 * Max on 3 seconds of the same reel: the face runner restored real faces (54 frames); 18 minutes, so Max is for
   short moments, not whole reels.
+* A **full 16.5-minute reel** with Family from this repo (6 December 2026): 261 shots, 11 hours under `--clean`, the
+  working folder peaked at 24 GB plus 11 GB of finished mp4s. It found two bugs that the sample could not: a stitch
+  that lost 57 seconds of running time, and one shot whose denoise silently passed through after an earlier killed
+  run. Both are fixed and checked by `run_report.py` (gotchas 10 and 11).
 * The recipes and the workflow come from the maintainer's workshop repo, where full reels were restored and watched
   (the examples on the start page).
 
 Not verified yet (see [docs/backlog.md](docs/backlog.md)): a PC that has nothing installed (Python, Git, FFmpeg and
-AviSynth+ were already on this one), the pinned FFmpeg 9.0.2 (validated with a June 2026 build), a full reel run from
-this repo, disk use per reel (estimated), GPUs other than an 8 GB RTX 4060, and the GitHub Copilot path.
+AviSynth+ were already on this one), the pinned FFmpeg 9.0.2 (validated with a June 2026 build), disk use without
+`--clean`, GPUs other than an 8 GB RTX 4060, and the GitHub Copilot path.
 
 ## License
 

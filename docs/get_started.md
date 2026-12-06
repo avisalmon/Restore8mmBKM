@@ -10,7 +10,7 @@ https://avisalmon.github.io/Restore8mmBKM/
   Task Manager > Performance shows "GPU" with "NVIDIA" in its name and "Dedicated GPU memory" of 8 GB or more.
 * **Your film, scanned to a video file** (a lab or a scanner made it). No scan yet? Read
   [getting_a_good_scan.md](getting_a_good_scan.md) first.
-* **Free disk space**: about 100 GB while a reel is being restored, and about 10 GB for the tools.
+* **Free disk space**: about 50 GB while a reel is being restored, and about 10 GB for the tools.
 
 ## 1. VS Code, the editor
 

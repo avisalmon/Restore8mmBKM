@@ -11,6 +11,8 @@ Exit 0 = every stage worked (faces skipping shots with no face is normal), 1 = s
 
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -44,9 +46,12 @@ def report(job: Path) -> int:
     print(f"\n{job.name}: {shots} shots, {len(logs)} logs")
     for stage, n in sorted(normal.items()):
         print(f"  OK    {stage}: {n} shot(s) skipped because they have no usable face (normal)")
+    timing = running_time(job)
+    if timing:
+        print(f"  {timing}")
     if not problems:
         print("  OK    every other stage did its work on every shot")
-        return 0
+        return 1 if timing.startswith("FAIL") else 0
     for stage, reasons in sorted(problems.items()):
         total = sum(reasons.values())
         print(f"  FAIL  {stage}: {total} shot(s) passed through UNCHANGED")
@@ -54,6 +59,37 @@ def report(job: Path) -> int:
             print(f"          {n} x {reason}")
     print("  -> see the fix-a-failed-run skill; the logs are in", job / "logs")
     return 1
+
+
+def _duration(path: str) -> float | None:
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                             capture_output=True, text=True).stdout.strip()
+        return float(out)
+    except (OSError, ValueError):
+        return None
+
+
+def running_time(job: Path) -> str:
+    """The restored reel must play as long as the master. A stitch from per-shot segments on
+    different clocks once kept every frame and still lost 57 seconds (gotcha 10)."""
+    try:
+        m = json.loads((job / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    info = (m.get("master_cache") or {}).get("info") or {}
+    out = ((m.get("shots") or {}).get("_reel") or {}).get("encode", {}).get("outputs", {}).get("viewing")
+    if not (info.get("nframes") and info.get("fps") and out and Path(out).exists()):
+        return ""
+    want = info["nframes"] / info["fps"]
+    got = _duration(out)
+    if got is None:
+        return ""
+    # Interpolation drops one frame per shot (2N-1 frames), under 1 percent on a normal reel.
+    if abs(got - want) > max(1.0, 0.02 * want):
+        return (f"FAIL  running time: the reel plays {got:.1f} s, the master is {want:.1f} s"
+                " (gotcha 10: segments on different clocks; rerun to re-stitch)")
+    return f"OK    running time {got:.1f} s matches the master ({want:.1f} s)"
 
 
 def main(argv: list[str]) -> int:

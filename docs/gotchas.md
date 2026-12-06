@@ -22,7 +22,9 @@ Skills point at these numbers: add new ones at the end, never renumber. Only tra
    free; it would have died at about shot 110. Since that day `--clean` encodes each shot to its mp4 tiers the moment
    its chain finishes, deletes the shot's lossless files, and stitches the reel by stream copy, so the disk holds one
    shot's worth of lossless files plus the lossless master (about 5 GB per 15 minutes). A run started before the fix
-   is folded on its next start. The doctor still warns under 100 GB free until the peak is measured on a full reel.
+   is folded on its next start. Measured on the full run (2026-12-06): the working folder peaked at 24 GB (36 GB for
+   a moment at the start, while the previous run's leftovers were folded) and the finished mp4s took 11 GB, so the
+   doctor now warns under 50 GB free.
 8. **A runner script edited while a reel runs changes the reel.** The orchestrator starts each runner
    (`runners/*/run_*.py`) as a fresh process per shot, so it reads whatever is on disk at that moment; the
    in-process stages do not. One edit to the dust runner's default mid-run would have re-dusted 230 shots with an
@@ -32,3 +34,13 @@ Skills point at these numbers: add new ones at the end, never renumber. Only tra
    compares a signature of the whole recipe; adding gates to it in December 2026 meant the 31 shots of a running
    reel were recomputed (about 80 minutes). Mode keys are now kept out of the hashes (`MODE_KEYS`), so spelling
    a default out in a recipe no longer invalidates anything; a signature formula change still does.
+10. **A reel stitched from per-shot mp4s can come out short.** Each per-shot segment inherits its frame rate from an
+    FFV1/MKV whose timestamps are rounded to milliseconds, so ffmpeg writes a slightly different rate and time base
+    for every shot (27 different clocks over 261 shots). The concat demuxer with stream copy does not rescale
+    between them: the first full reel from this repo had every frame (35555) but played in 930 s instead of 988 s,
+    6 percent fast. Since 2026-12-06 every mp4 is written on one 90 kHz clock (`encode.TIMESCALE`) and the stitch
+    remuxes any older segment onto it first; `run_report.py` compares the output's running time with the master's.
+11. **A run killed mid-shot leaves a stale FFMS2 index.** The AviSynth runner writes `_<stage>.ffindex` next to the
+    shot and deletes it when done; a killed run keeps it, the shot's input is rebuilt on the next run, FFMS2 says
+    "The index does not match the source file", and the stage passes the shot through (one shot of 261 lost its
+    denoise this way). The runner now deletes a leftover index before it starts.
