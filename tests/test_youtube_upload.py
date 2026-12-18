@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import youtube_upload as yt  # noqa: E402
 
-PY = ROOT / "env" / "Scripts" / "python.exe"
+PY = Path(sys.executable)   # the interpreter running the tests, on any OS
 
 
 def _run(tmp, *args):

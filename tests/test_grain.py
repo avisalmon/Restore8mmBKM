@@ -1,5 +1,6 @@
 """The film grain model: signal-dependent, sized, mostly luma, fresh per frame, reproducible."""
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def test_unknown_model_is_refused(tmp_path):
         grain.run(tmp_path / "in.mkv", tmp_path / "out.mkv", {"strength": 7, "model": "sparkle"})
 
 
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="needs ffmpeg")
 def test_parallel_grain_is_identical_to_serial_grain(tmp_path):
     """Frames are seeded by index, so the worker count must not change a single pixel."""
     clip = ROOT / "assets" / "test_clip.mp4"

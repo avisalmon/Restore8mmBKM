@@ -4,18 +4,20 @@ answers with `answer`, translated back from the shuffled letters."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import judge  # noqa: E402
 
 CLIP = ROOT / "assets" / "test_clip.mp4"
-PY = ROOT / "env" / "Scripts" / "python.exe"
+PY = Path(sys.executable)   # the interpreter running the tests, on any OS
 
 
 def _run(*args):
@@ -23,6 +25,7 @@ def _run(*args):
                           capture_output=True, text=True, cwd=str(ROOT))
 
 
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="needs ffmpeg")
 def test_metrics_are_finite_numbers_on_the_test_clip():
     m = judge.clip_metrics(CLIP)
     for key in ("flicker_pct", "sharpness", "halo", "grain", "shimmer", "ssim_t", "saturation"):
@@ -31,6 +34,7 @@ def test_metrics_are_finite_numbers_on_the_test_clip():
     assert m["frames"] > 0
 
 
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="needs ffmpeg")
 def test_a_pair_writes_sheets_questions_and_a_record_without_any_model(tmp_path):
     out = tmp_path / "pair"
     r = _run("pair", CLIP, CLIP, "--out", out, "--frames", "2", "--seed", "7")

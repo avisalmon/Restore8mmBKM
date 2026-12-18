@@ -1,10 +1,12 @@
 """The reel white-balance prior: a shot's gains are pulled toward the reel's, the reel's gains
 are the median of its shots', and the prior lives in the same space as the stage's own estimate."""
 
+import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -37,6 +39,7 @@ def test_a_pink_shot_is_not_balanced_as_if_the_dress_were_gray():
     assert abs(with_prior[2] - 1.0) < abs(alone[2] - 1.0) * 0.5
 
 
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="needs ffmpeg")
 def test_reel_prior_on_the_test_clip_gives_three_positive_gains():
     import subprocess
     n = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",

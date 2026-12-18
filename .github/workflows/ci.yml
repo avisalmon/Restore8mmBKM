@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get install -y libgl1  # OpenCV needs it on a bare Ubuntu runner
+      - run: sudo apt-get install -y libgl1 ffmpeg  # OpenCV needs libgl1; the clip tests need ffmpeg/ffprobe
       - run: python -m pip install -r requirements-dev.txt
       - run: python scripts/sync_skills.py --check
       - run: python -m pytest -q

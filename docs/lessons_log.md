@@ -13,6 +13,10 @@ They come from real sessions; most of them came from something going wrong.
   at the PC, three were adopted (still edges, faces per track, the finer film grain over the coarser) and two were not
   (the flat noise grain beat every film variant on the grid, RemoveDirt stays for clean scans). Nothing had to be
   reverted, because every change shipped off by default and the recipes decided. [recipes](../recipes)
+- **Green on the PC, red on GitHub.** Twelve new tests passed here and failed in CI: four called the Windows
+  interpreter by a fixed path, eight needed ffprobe, which the bare runner does not have. Tests call
+  `sys.executable`, clip tests skip without ffmpeg, and CI installs it. Watch the CI run after every push;
+  a local pass is one machine's opinion. [ci.yml](../.github/workflows/ci.yml)
 - **A judge's "same" is a miss when the person has a preference.** On the first calibration pair the chat tied
   three of six questions where the maintainer chose a side on all six; calibration counts a tie against the judge,
   and a judge that ties too often is as useless as one that is wrong. [tools/judge.py](../tools/judge.py)
