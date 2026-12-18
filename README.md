@@ -3,7 +3,7 @@
 ### Bring your 8mm family films back to life
 
 <!-- last-updated:start -->
-**Last updated 6 December 2026** · 7 new lessons · [See what's new](docs/lessons_log.md)
+**Last updated 18 December 2026** · 3 new lessons · [See what's new](docs/lessons_log.md)
 <!-- last-updated:end -->
 
 **Start page: https://avisalmon.github.io/Restore8mmBKM/**
@@ -78,6 +78,9 @@ Verified on 5 December 2026, on one PC (Windows 11, RTX 4060 Laptop 8 GB, Python
   run. Both are fixed and checked by `run_report.py` (gotchas 10 and 11).
 * The recipes and the workflow come from the maintainer's workshop repo, where full reels were restored and watched
   (the examples on the start page).
+* The full reel above was watched by the maintainer at the PC (18 December 2026) and judged good to go. The A/B
+  decisions of the December technology review are now in the recipes: still edges everywhere, faces per track in
+  Max, the flat grain model kept (it won a six-way grid), RemoveDirt kept for dust.
 
 Not verified yet (see [docs/backlog.md](docs/backlog.md)): a PC that has nothing installed (Python, Git, FFmpeg and
 AviSynth+ were already on this one), the pinned FFmpeg 9.0.2 (validated with a June 2026 build), disk use without

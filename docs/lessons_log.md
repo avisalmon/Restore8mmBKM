@@ -3,6 +3,20 @@
 The short version of every lesson added to this guide, newest first. Each line points to where the full rule lives.
 They come from real sessions; most of them came from something going wrong.
 
+## 2026-12-18
+
+- **One evaluation page, answered twelve days later in five minutes.** The decisions a remote maintainer could not
+  make were put on one private page: a clip per question, forced choices, a copy-as-text button. The answers came
+  back as one block and went straight into the recipes and the judge's calibration the same hour. Build the page
+  while the pictures are fresh; the person answers when they can. [backlog.md](backlog.md)
+- **The new model does not always win, and that is why it sits behind a switch.** Of five December changes judged
+  at the PC, three were adopted (still edges, faces per track, the finer film grain over the coarser) and two were not
+  (the flat noise grain beat every film variant on the grid, RemoveDirt stays for clean scans). Nothing had to be
+  reverted, because every change shipped off by default and the recipes decided. [recipes](../recipes)
+- **A judge's "same" is a miss when the person has a preference.** On the first calibration pair the chat tied
+  three of six questions where the maintainer chose a side on all six; calibration counts a tie against the judge,
+  and a judge that ties too often is as useless as one that is wrong. [tools/judge.py](../tools/judge.py)
+
 ## 2026-12-06
 
 - **Independent frames go to independent processes, bounded.** The grain stage ran one frame at a time on one core

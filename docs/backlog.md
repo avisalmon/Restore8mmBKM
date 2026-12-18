@@ -20,7 +20,7 @@
 - [x] **Full reel run from this repo**, end to end (2026-12-06, run #4 of the family reel). It found two bugs the
       sample could not: the stitch of per-shot segments lost 57 seconds of running time (gotcha 10), and one shot's
       denoise passed through on a stale FFMS2 index from a killed run (gotcha 11). Both fixed; the reel is re-stitched
-      and the shot redone. **Still to do: watch it on the TV** (the maintainer's A/B of grain and edges).
+      and the shot redone. **Watched by the maintainer at the PC on 2026-12-18: good to go.** The A/B decisions are recorded per item below.
 
 - [ ] **Share on YouTube** (built 2026-12-06, `tools/youtube_upload.py` + `share-on-youtube`): the user's own
       channel, private by default, resumable, one-time sign-in that works from a remote phone, a pointer file per
@@ -40,13 +40,15 @@ Full reasoning, confidence and the deciding experiment per item: [background/tec
 Tier 1 (visible, cheap, high confidence):
 - [x] Still edges (done 2026-12-05 as `stabilize` edges="still"): a per-shot crop to what 95 percent of frames cover,
       padded back; on a real shot the picture edge moved on 115 of 131 frames before and on 3 after, for an 11 px crop.
-      A neighbour-frame fill was tried first and left a frozen strip. Recipes keep edges="wobble" until the TV A/B.
+      A neighbour-frame fill was tried first and left a frozen strip. **Decided 2026-12-18: still.** Every recipe now has edges="still".
 - [ ] Border fill for the rare lurch frames (ProPainterX), only if the 5 percent slivers bother anyone.
-- [x] Film grain (done 2026-12-05 as `grain` model="film"); recipes keep model="noise" until the TV A/B picks.
+- [x] Film grain (done 2026-12-05 as `grain` model="film"). **Decided 2026-12-18:** on the six-way grid at 1:1 the
+      maintainer picked A, the flat noise model at strength 7, so recipes keep model="noise"; the film model stays
+      behind the switch for reels where the flat one reads as video noise.
       Variant F (film 5, blob 1.0, finer) added 2026-12-06 after the judge found B's grain coarse on an old face;
       the chat judge, blind, took F over B on wax, texture and overall (`my_reels/judge/grain_F_vs_B`).
 - [x] Per-shot gates (done 2026-12-05, `orchestrator/analyze.py`, YuNet; Max recipe gated).
-- [ ] Faces per track: built 2026-12-05 as `faces` mode="tracks" (`runners/keep/tracks.py`: YuNet tracks, a steady
+- [x] Faces per track: built 2026-12-05 as `faces` mode="tracks" (`runners/keep/tracks.py`: YuNet tracks, a steady
       512 px window per face, KEEP per track with a short window, paste-back blended only where KEEP changed pixels,
       `blend` 0.75). On the sample's table shot the tracker found 16 face tracks and keeps up to 6 at a time. The
       runner logs a time per phase (decode, detect, each track, paste, encode) so the 6 h per minute gets explained.
@@ -57,8 +59,8 @@ Tier 1 (visible, cheap, high confidence):
       so the time is the number of face tracks, 12 here). Whole-picture numbers are unchanged (faces are small).
       The open question is the maintainer's on the TV: the restored faces are sharper and still look like the same
       people at 75 percent blend, but the risk of "a different person" is exactly what a person must judge.
-      `max.json` keeps mode="whole" until that call; the recommendation is "tracks".
-- [ ] SpotLess instead of RemoveDirt for dust: built as `scratch` method "spotless" (motion-compensated median, mvtools
+      **Decided 2026-12-18: tracks** (the maintainer: the people stay themselves); `max.json` now has mode="tracks".
+- [x] SpotLess instead of RemoveDirt for dust: built as `scratch` method "spotless" (motion-compensated median, mvtools
       MCompensate + Clense, no new DLLs). A dust census of every scan on this PC (specks that exist on one frame only,
       counted where nothing moves) found no dusty reel: the family reel has about 2 specks per frame at 480p, the two
       older scans are grainy, not dusty. So the A/B runs on **synthetic dust** (25 known specks per frame on the hall
@@ -69,7 +71,7 @@ Tier 1 (visible, cheap, high confidence):
       (SpotLess). Time: 3 s against 14 s for the shot. So SpotLess takes out four to five times more dust for about a
       quarter more change where things move, on synthetic round specks; real dust may behave differently, and this
       reel has almost none. Recommendation: `spotless` at thsad 5000 for a reel that is visibly dusty, `removedirt`
-      stays the default for clean scans like this one. The maintainer picks.
+      stays the default for clean scans like this one. **Decided 2026-12-18: removedirt stays the default.**
 
 Tier 2 (one experiment each):
 - [ ] Grade the reel to its best frame. First step built 2026-12-05: `color` `"reference": "reel"`, a reel-level
@@ -89,8 +91,11 @@ Tier 2 (one experiment each):
       separate the variants (sharpness 263 -> 312, shimmer 0.117 -> 0.075). **First two verdicts (2026-12-06, the chat
       as judge, sides blind):** grain, film 7 / 1.2 over no grain on wax, texture and overall (halo, shimmer, flicker:
       same; caution: at 2x the grain on an old face reads as noise, a touch finer may please more); faces, tracks over
-      whole on wax and overall (every face restored, the people still themselves; the rest: same). **Still to do:**
-      the 20-pair calibration against the maintainer's answers, then the tuning loop over a grid.
+      whole on wax and overall (every face restored, the people still themselves; the rest: same). **Calibration started 2026-12-18**
+      (`my_reels/judge/calibration.json`, one pair so far): the maintainer took the finer film grain (F) over the
+      coarser (B) on all six questions; the chat agreed on wax, texture and overall and had said "same" on halo,
+      shimmer and flicker. A tie from the judge where a person has a preference counts as a miss. Still to do: about
+      19 more pairs before any question is trusted or dropped, then the tuning loop over a grid.
 - [ ] TensorRT for RIFE and Real-ESRGAN inside the runners.
 - [ ] FFmpeg 9.1, SVT-AV1 4.3, NVENC AV1 viewing tier, torch 2.15.
 

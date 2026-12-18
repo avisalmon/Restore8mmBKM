@@ -5,7 +5,7 @@
     {
       "stage": "stabilize",
       "params": {
-        "edges": "wobble",
+        "edges": "still",
         "smoothing": 5,
         "optzoom": 0
       }
@@ -60,7 +60,7 @@
     {
       "stage": "faces",
       "params": {
-        "mode": "whole"
+        "mode": "tracks"
       },
       "when": {
         "faces_min": 1,

@@ -5,7 +5,7 @@
     {
       "stage": "stabilize",
       "params": {
-        "edges": "wobble",
+        "edges": "still",
         "smoothing": 5,
         "optzoom": 0
       }
